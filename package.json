@@ -1,0 +1,2 @@
+{ "name": "ember-and-tide", "private": true, "version": "1.0.0", "type": "module",
+  "scripts": { "test": "node tests/run-all.js", "serve": "python3 -m http.server 8123" } }

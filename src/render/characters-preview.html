@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Character preview</title>
+<style>body{margin:0;background:#15131d}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// ?view=sheet (all poses, default) | big | game | frames;  ?t=seconds freezes the clock; ?perf=1 times the draw
+import { drawCharacter, drawPortrait } from './characters.js';
+const q = new URLSearchParams(location.search), view = q.get('view') || 'sheet';
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = 1600, H = view === 'sheet' ? 1500 : 900, D = +(q.get('dpr') || 1);
+cv.width = W * D; cv.height = H * D; cv.style.width = W + 'px';
+const POSES = [
+  ['idle', {}], ['run', { vx: 3.6 }], ['run left', { vx: -3.6, face: -1 }], ['jump', { vy: -8, ground: false, vx: 2 }],
+  ['fall', { vy: 8, ground: false, vx: 2 }], ['push', { vx: 1.4, pose: 'push' }], ['win', { pose: 'win', door: 1 }],
+  ['dead', { pose: 'dead' }], ['dead st', { pose: 'dead', dead: 1 }], ['door', { door: .5, vx: 1 }],
+];
+const args = (p, t) => { const a = { ...p, t }; if (a.dead) a.st = t % 1.1; return a; };
+const WHO = ['fire', 'water'];
+const text = (s, x, y) => { ctx.fillStyle = '#8b86a0'; ctx.font = '12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(s, x, y); };
+function room(x, y, w, h) {
+  ctx.fillStyle = '#1d2230'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#262d3e'; ctx.lineWidth = 1;
+  for (let i = 0; i < h; i += 32) for (let j = (i / 32 % 2) * 32; j < w; j += 64) ctx.strokeRect(x + j, y + i, 64, 32);
+}
+function draw(t) {
+  ctx.setTransform(D, 0, 0, D, 0, 0); ctx.fillStyle = '#15131d'; ctx.fillRect(0, 0, W, H);
+  if (view === 'sheet') {
+    WHO.forEach((w, r) => {
+      POSES.forEach(([n, p], i) => {
+        const x = 80 + i * 158;
+        drawCharacter(ctx, w, { ...args(p, t), x, y: 90 + r * 95 });
+        drawCharacter(ctx, w, { ...args(p, t), x, y: 390 + r * 185, scale: 2 });
+        text(n, x, 108 + r * 95);
+      });
+      [['idle', {}], ['run', { vx: 3.6 }], ['win', { pose: 'win' }]].forEach(([, p], i) =>
+        drawCharacter(ctx, w, { ...args(p, t), x: 140 + i * 260 + r * 790, y: 1040, scale: 5 }));
+      [32, 48, 64, 96, 160, 300].reduce((x, s) => { drawPortrait(ctx, w, x + s / 2, 1290, s, t); return x + s + 12; }, 20 + r * 790);
+    });
+  } else if (view === 'big') {
+    WHO.forEach((w, r) => { drawPortrait(ctx, w, 230 + r * 440, 260, 420, t); drawCharacter(ctx, w, { t, x: 1040 + r * 330, y: 560, scale: 8 }); });
+    [32, 40, 56, 80].forEach((s, i) => WHO.forEach((w, r) => drawPortrait(ctx, w, 80 + i * 110 + r * 480, 620, s, t)));
+  } else if (view === 'game') {
+    [1, 1.33].forEach((s, r) => {
+      room(20, 20 + r * 200, 1560, 160);
+      POSES.forEach(([, p], i) => WHO.forEach((w, k) => drawCharacter(ctx, w, { ...args(p, t), x: 70 + i * 152 + k * 62, y: 160 + r * 200, scale: s })));
+    });
+  } else {
+    for (let i = 0; i < 10; i++) WHO.forEach((w, r) => {
+      const x = 80 + i * 158;
+      drawCharacter(ctx, w, { t: t + i * .03, vx: 3.6, x, y: 200 + r * 220, scale: 2.5 });
+      drawCharacter(ctx, w, { t, pose: 'dead', st: i * .1, x, y: 620 + r * 200, scale: 2 });
+    });
+  }
+}
+const T = q.get('t');
+if (q.has('perf')) {
+  ctx.setTransform(2, 0, 0, 2, 0, 0);
+  const a = performance.now(); const n = 2000;
+  for (let i = 0; i < n; i++) { drawCharacter(ctx, 'fire', { x: 90, y: 90, t: i / 60, vx: 3.6 }); drawCharacter(ctx, 'water', { x: 190, y: 90, t: i / 60, vx: 3.6 }); }
+  ctx.getImageData(0, 0, 1, 1);
+  document.title = document.body.dataset.perf = ((performance.now() - a) / n).toFixed(3) + ' ms per frame, both characters';
+} else if (T !== null) draw(+T);
+else requestAnimationFrame(function f(ms) { draw(ms / 1000); requestAnimationFrame(f); });
+window.__draw = draw;
+</script>

@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><title>net room test page</title><link rel="icon" href="data:,">
+<p>Driven by net-room.browser.js. Sends random dummy data only.</p>
+<script type="module">
+import * as roomMod from '../src/net/room.js';
+import { createSession } from '../src/net/session.js';
+import * as sim from '../src/sim.js';
+import { level } from './net-level.js';
+
+const q = new URLSearchParams(location.search), link = roomMod.parseRoomLink(location);
+const T = window.T = { got: [], packets: 0, log: [], t0: performance.now(), peers: 0 };
+const L = sim.compileLevel(level);
+const room = T.room = roomMod.createRoom({ ...link, isHost: q.has('host'), rtc: !q.has('nortc') });
+const at = () => Math.round(performance.now() - T.t0);
+let last = '';
+room.on('status', (s) => { const k = `${s.state}/${s.via}/${s.reason}`; if (k !== last) { last = k; T.log.push([at(), s.state, s.via, s.reason]); if (s.state === 'connected') { T.connectedAt ??= at(); if (s.via === 'p2p') T.p2pAt ??= at(); } } });
+room.on('peer', (e) => { T.peers++; });
+room.on('message', (m) => { if (m.k === 'n') T.got.push(m.i); else if (m.k === 'play') T.play(m.id, m.from); });
+room.on('packet', () => T.packets++);
+T.next = 0;
+T.stream = (n, ms) => new Promise((res) => { let c = 0; const iv = setInterval(() => { room.send({ k: 'n', i: T.next++ }); if (++c >= n) { clearInterval(iv); res(); } }, ms); });
+
+// Play the real sim over the room with random keys, 60 steps/s.
+T.play = (id, from) => {
+  T.stop && T.stop();
+  const s = T.s = createSession({ L, sim, me: room.isHost ? 0 : 1, room, startId: id, fromState: from });
+  let next = performance.now(), bits = 0, left = 0, quiet = false;
+  T.calm = () => { quiet = true; };
+  T.events = {}; T.maxTick = 0; T.waits = 0; T.ticks = 0; T.skips = 0; T.depth = [];
+  const iv = setInterval(() => {
+    const t = performance.now();
+    if (t - next > 250) next = t - 50;
+    while (next <= t) {
+      next += 1000 / 60;
+      if (--left <= 0) { left = 4 + Math.random() * 35; bits = [0, 1, 2, 5, 6, 4][Math.floor(Math.random() * 6)]; }
+      const a = performance.now(), r = s.tick(quiet ? 0 : bits);
+      T.maxTick = Math.max(T.maxTick, performance.now() - a);
+      T.ticks++; if (r.waiting) T.waits++; else if (!r.advanced) T.skips++;
+      T.depth.push(s.stats.rollback);
+      for (const e of s.takeEvents()) T.events[e.e] = (T.events[e.e] || 0) + 1;
+    }
+  }, 4);
+  T.stop = () => { clearInterval(iv); s.destroy(); };
+};
+T.hashes = () => { const c = T.s._debug.confirmed, o = {}; for (let f = Math.max(0, c - 110); f <= c; f++) { const h = T.s._debug.hashAt(f); if (h !== null) o[f] = h; } return o; };
+T.report = () => ({ status: room.status, stats: T.s && { ...T.s.stats }, waits: T.waits, skips: T.skips, ticks: T.ticks, maxTick: +(T.maxTick || 0).toFixed(1), meanDepth: T.depth && +(T.depth.reduce((a, b) => a + b, 0) / T.depth.length).toFixed(2), total: T.s && T.s.state.total, events: T.events });
+T.route = async () => {
+  const pc = room.debug.pc(); if (!pc) return null;
+  const st = [...(await pc.getStats()).values()], by = new Map(st.map((x) => [x.id, x]));
+  const tr = st.find((x) => x.type === 'transport'), pair = tr && by.get(tr.selectedCandidatePairId);
+  return { local: pair && by.get(pair.localCandidateId).candidateType, remote: pair && by.get(pair.remoteCandidateId).candidateType, gathered: [...new Set(st.filter((x) => x.type === 'local-candidate').map((x) => x.candidateType))] };
+};
+window.ready = true;
+</script>

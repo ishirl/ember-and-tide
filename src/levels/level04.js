@@ -1,0 +1,47 @@
+// Level 4: a crate traded under an icicle curtain, a crate for a step, and a crate dropped down to the partner.
+export default {
+  id: 4, name: 'Cold Feet', hint: "Crates glide on ice, and fit under icicles where you can't. Lia, send one over to Ishir.", par: 90, theme: 'ice',
+  map: [
+    '####################################',
+    '#.........d.................###...##',
+    '#............b..............###...##',
+    '#................4..3.............##',
+    '#....##III##WW#########IIII.......##',
+    '#.....#....................IIII...##',
+    '###.......b.......................##',
+    '###..................#####\\.r.....##',
+    '########WWWW###...........#>>>>#####',
+    '#............#..###................#',
+    '#...............###................#',
+    '#..r...../\\.....###..............b.#',
+    '######...##IIIII######LL##II...#####',
+    '#...................d..............#',
+    '#......#...........................#',
+    '#.....#................../\\........#',
+    '#....####IIIIII<<<IIIIIII######....#',
+    '#..................................#',
+    '###....r....................b....###',
+    '###..............12..............###',
+    '#####\\........../##\\........../#####',
+    '#######WW###IIII####IIII###LL#######',
+  ],
+  entities: [
+    // Room 2: icicle curtain (a crate fits under it, a player doesn't); the crate goes into the nook on A and raises the step on the right.
+    { type: 'platform', x: 17.25, y: 13, w: 0.5, h: 2, dx: 0, dy: 0 },
+    { type: 'box', x: 22, y: 15 },
+    { type: 'button', x: 7, y: 15, ch: 'A' },
+    { type: 'platform', x: 28, y: 15.75, w: 2, h: 0.25, dx: 0, dy: -1.75, ch: 'A', speed: 1.5 },
+    // Room 3: the right side holds the gate, the left side brings the crate, climbs up and lifts the partner.
+    { type: 'button', x: 25, y: 11, ch: 'B' },
+    { type: 'platform', x: 13.25, y: 10, w: 0.5, h: 2, dx: 0, dy: -2, ch: 'B' },
+    { type: 'box', x: 11, y: 11 },
+    { type: 'button', x: 17, y: 8, ch: 'C' },
+    { type: 'platform', x: 19, y: 11.75, w: 2, h: 0.25, dx: 0, dy: -2.75, ch: 'C' },
+    { type: 'heart', x: 17, y: 7 },
+    // Rooms 4 and 5: the button on the right opens the left gate; the crate from above becomes the way up.
+    { type: 'button', x: 33, y: 7, ch: 'D' },
+    { type: 'button', x: 5, y: 7, ch: 'D', hold: 90 },
+    { type: 'platform', x: 6.25, y: 6, w: 0.5, h: 2, dx: 0, dy: -2, ch: 'D' },
+    { type: 'box', x: 28, y: 4 },
+  ],
+};
