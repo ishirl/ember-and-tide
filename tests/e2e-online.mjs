@@ -1,11 +1,12 @@
 // Two real browsers, joined by an invite link over the internet. Each page plays only its own character with the scripted solution.
 // PLAYWRIGHT=<dir holding node_modules/playwright-core> BASE=<url> node tests/e2e-online.mjs [levels...]
 import { createRequire } from 'node:module'; import { mkdirSync } from 'node:fs';
-const { chromium } = createRequire(process.env.PLAYWRIGHT + '/')('playwright-core');
+const pw = createRequire(process.env.PLAYWRIGHT + '/')('playwright-core'), { chromium } = pw;
 const BASE = process.env.BASE || 'http://127.0.0.1:8140/', LAG = +(process.env.LAG || 0), SHOTS = process.env.SHOTS; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const levels = process.argv.slice(2).map(Number); if (!levels.length) for (let i = 1; i <= 10; i++) levels.push(i);
 const launch = () => chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--mute-audio'] });
-const browsers = [await launch(), await launch()]; const errs = [];
+const GUEST = process.env.GUEST; // webkit | firefox: run the guest in that engine
+const browsers = [await launch(), GUEST ? await pw[GUEST].launch({ headless: true }) : await launch()]; const errs = [];
 const mk = async (b, n) => { const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage(); p.on('pageerror', (e) => errs.push(n + ': ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/WebSocket/.test(m.text())) errs.push(n + ': ' + m.text()); });
   if (LAG) await p.addInitScript((lag) => { const s = RTCDataChannel.prototype.send; RTCDataChannel.prototype.send = function (d) { const c = d.slice ? d.slice(0) : d; setTimeout(() => { try { if (this.readyState === 'open') s.call(this, c); } catch { /* closed */ } }, lag); }; }, LAG);
   return p; };
