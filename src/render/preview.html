@@ -2,10 +2,12 @@
 <style>html,body{margin:0;height:100%;background:#000}canvas{width:100vw;height:100vh;display:block}</style><canvas id="c"></canvas>
 <script>onerror = (m, f, l) => { document.body.dataset.err = m + " " + f + ":" + l; }; onunhandledrejection = (e) => { document.body.dataset.err = e.reason; };</script>
 <script type="module">
-// ?theme=ice  &t=2.5 (freeze after that many seconds)  &q=low  &me=1  &demo=die|win|wait  &bench=300  &level=3 (a real level)  &legend=1  &broken=1 (thin movers plus an entity that throws)
+// ?demo=ch2 (every chapter 2 piece; &dark=1 in the dark, &me=0|1|none)  &pose=both|near|bell|code|see|glow (where the two stand)  &i0=2x30,4x10 &i1=... (scripted input: bits x frames)
+// ?theme=ice  &t=2.5 (freeze after that many seconds)  &q=low  &me=1  &demo=die|win|wait  &bench=300  &level=3 (a real level)  &legend=1  &seed=1  &broken=1 (thin movers plus an entity that throws)
 import { createRenderer } from './renderer.js';
 import * as sim from '../sim.js';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.get(k) : d);
+if (q.has('seed')) { let z = num('seed', 1) >>> 0; Math.random = () => ((z = (Math.imul(z, 1664525) + 1013904223) >>> 0) / 4294967296); } // repeatable particles for comparing screenshots
 const map = [
   '####################################',
   '#..................................#',
@@ -42,20 +44,42 @@ const level = { id: 99, name: 'Preview', hint: '', par: 60, theme: q.get('theme'
   { type: 'laser', x: 32, y: 5, dir: 'down', ch: 'd' }, { type: 'mirror', x: 32, y: 7, a: '/' }, { type: 'receiver', x: 27, y: 7, ch: 'g' }, { type: 'platform', x: 27, y: 16, w: 2, h: 0.5, dx: -2, dy: 0, ch: 'f' }, { type: 'platform', x: 29, y: 2.5, w: 2, h: 0.5, dx: -4, dy: 0, ch: 'g' },
   { type: 'spring', x: 3, y: 3 }, { type: 'crumble', x: 11, y: 6, w: 3 }, { type: 'crumble', x: 12, y: 16, w: 3 }, { type: 'heart', x: 6, y: 17 } ] };
 if (q.has('broken')) level.entities.push({ type: 'platform', x: 16, y: 2, w: 4, h: 0.0625, dx: 3, dy: 0, ch: 'a' }, { type: 'platform', x: 22, y: 2, w: 0.0625, h: 2, dx: 0, dy: 0, ch: 'b' }, { type: 'fan', x: 6, y: 5, w: 2, h: 2, ch: 'e' });
-const canvas = document.getElementById('c'), R = createRenderer(canvas), L = sim.compileLevel(q.has('level') ? (await import(`../levels/level${q.get('level').padStart(2, '0')}.js`)).default : level), s = sim.createState(L);
+function ch2Level() { // one room per piece on three floors
+  const g = Array.from({ length: 22 }, (_, r) => Array.from({ length: 36 }, (_, c) => (r === 0 || r > 20 || c === 0 || c === 35 || r === 7 || r === 14 ? '#' : '.')));
+  const put = (r, c, str) => [...str].forEach((ch, i) => (g[r][c + i] = ch));
+  put(14, 2, 'WWWW'); put(14, 7, 'LLLLLL'); put(21, 26, 'GG'); put(18, 18, '###'); put(13, 34, '3'); put(6, 34, '#'); put(20, 33, '4'); put(17, 30, 'rbd');
+  const at = { both: ['12,5', '15,5'], near: ['13,13', '16,13'], bell: ['25,6', '23,6'], code: ['16,6', '29,17'], see: ['12,17', '3,20'], glow: ['19,17', '24,20'] }[q.get('pose')] || ['3,4', '22,13'];
+  at.forEach((v, i) => { const [c, r] = v.split(',').map(Number); g[r][c] = String(i + 1); });
+  const none = q.get('dark') ? {} : null, G = (who) => (none ? { glow: who } : {});
+  return { id: 98, name: 'Pieces', hint: '', par: 60, theme: q.get('theme') || 'temple', dark: !!none, map: g.map((x) => x.join('')), entities: [
+    { type: 'balance', x: 2, y: 5, w: 3, x2: 7, y2: 5, travel: 1.5 },
+    { type: 'platform', x: 12, y: 6, w: 5, h: 0.5, dx: 0, dy: -2, both: true, speed: 1 },
+    { type: 'sign', x: 18, y: 2, sym: 'moon' }, { type: 'sign', x: 20, y: 2, sym: 'leaf' }, { type: 'sign', x: 22, y: 2, sym: 'question' },
+    { type: 'code', x: 20, y: 4, seq: ['s1', 's2', 's3'], ch: 'gate' }, { type: 'button', x: 18, y: 6, ch: 's1', sym: 'moon' }, { type: 'button', x: 20, y: 6, ch: 's2', sym: 'leaf' }, { type: 'button', x: 22, y: 6, ch: 's3', sym: 'key' },
+    { type: 'bell', x: 25, y: 4, boxes: ['a', 'b'] }, { type: 'box', x: 24, y: 6, twin: 'a', id: 'a' }, { type: 'box', x: 27, y: 6, twin: 'a', flip: true, id: 'b' },
+    { type: 'laser', x: 33, y: 6, dir: 'left' }, { type: 'box', x: 30, y: 6, mirror: '\\' }, { type: 'receiver', x: 30, y: 2, ch: 'lamp' }, { type: 'box', x: 29, y: 6, mirror: '/', twin: 'c' },
+    { type: 'lever', x: 1, y: 13, ch: 'cold', on: true }, { type: 'freeze', x: 2, y: 14, w: 4, ch: 'cold', invert: true }, { type: 'freeze', x: 9, y: 14, w: 3, ch: 'cold' }, { type: 'lantern', x: 14, y: 13 },
+    { type: 'lever', x: 17, y: 13, ch: 'wind', on: true }, { type: 'fan', x: 18, y: 11, w: 5, h: 3, dir: 'right', ch: 'wind' }, { type: 'fan', x: 24, y: 11, w: 5, h: 2, dir: 'left', boxes: true, ch: 'wind' }, { type: 'fan', x: 30, y: 9, w: 2, h: 5, boxes: true, ch: 'wind' }, { type: 'box', x: 30, y: 13 }, { type: 'fan', x: 32, y: 9, w: 2, h: 2, dir: 'right', boxes: true, ch: 'wind' },
+    { type: 'portal', x: 2, y: 20, x2: 6, y2: 20, x3: 9, y3: 20, ch: 'wind', boxes: true }, { type: 'platform', x: 11, y: 18, w: 3, h: 0.5, dx: 0, dy: -1, ch: 'lamp', see: 'fire' }, { type: 'crumble', x: 14, y: 18, w: 2, see: 'water' }, { type: 'button', x: 15, y: 20, ch: 'cold2', see: 'water' }, { type: 'sign', x: 12, y: 16, sym: 'eye', see: 'fire' },
+    { type: 'platform', x: 22, y: 18, w: 3, h: 0.5, dx: 2, dy: 0, ch: 'wind', invert: true, ...G('fire') }, { type: 'crumble', x: 22, y: 16.5, w: 3, ...G('water') }, { type: 'sign', x: 21, y: 16, sym: 'key', ...G('both') }, { type: 'heart', x: 29, y: 19 }, { type: 'platform', x: 32, y: 19, w: 0.5, h: 2, dx: 0, dy: -2, ch: 'gate' },
+  ] };
+}
+const canvas = document.getElementById('c'), R = createRenderer(canvas), L = sim.compileLevel(q.has('level') ? (await import(`../levels/level${q.get('level').padStart(2, '0')}.js`)).default : q.get('demo') === 'ch2' ? ch2Level() : level), s = sim.createState(L);
 if (q.get('q')) R.setQuality(q.get('q'));
 if (q.has('broken')) Object.defineProperty(L.ents[L.ents.length - 1], 'ph', { get() { const c = canvas.getContext('2d'); c.save(); c.beginPath(); c.rect(0, 0, 5, 5); c.clip(); c.globalAlpha = 0; if (this.armed) throw new Error('deliberate test failure'); c.restore(); return 64; } });
 const b0 = performance.now(); R.setLevel(L); const bakeMs = performance.now() - b0; L.ents[L.ents.length - 1].armed = q.has('broken');
 addEventListener('resize', () => R.resize());
 const keys = {}; onkeydown = (e) => (keys[e.code] = 1); onkeyup = (e) => (keys[e.code] = 0);
-const demo = q.get('demo'), me = num('me', 0), bits = (l, r, u) => (keys[l] ? 1 : 0) | (keys[r] ? 2 : 0) | (keys[u] ? 4 : 0);
+const demo = q.get('demo'), me = q.get('me') === 'none' ? null : num('me', 0), bits = (l, r, u) => (keys[l] ? 1 : 0) | (keys[r] ? 2 : 0) | (keys[u] ? 4 : 0);
+const script = (k) => (q.get(k) || '').split(',').filter(Boolean).flatMap((v) => { const [b, f] = v.split('x'); return Array(+f || 1).fill(+b); }), auto = [script('i0'), script('i1')];
 let n = 0, prev = sim.cloneState(s);
 function tick() {
   prev = sim.cloneState(s); n++;
   if (demo === 'win' && n === 60) for (const i of [0, 1]) { const d = L.doors[i]; s.p[i].x = d.x + 11; s.p[i].y = d.y + 20; }
   if (demo === 'wait' && n === 60) { s.p[0].x = L.doors[0].x + 11; s.p[0].y = L.doors[0].y + 20; }
   if (demo === 'die' && n === 60) { s.p[0].x = 21.6 * 32; s.p[0].y = 18 * 32; }
-  sim.step(L, s, bits('KeyA', 'KeyD', 'KeyW') | (q.has('t') && !demo && n % 90 > 70 ? 4 : 0), bits('ArrowLeft', 'ArrowRight', 'ArrowUp') | (q.has('t') && !demo && n < 14 ? 2 : 0));
+  if (demo === 'ch2') { const lev = L.ents.findIndex((d) => d.ch === 'cold'), kB = num('swap', 0); if (kB && n === kB) s.e[lev].on = false; }
+  sim.step(L, s, bits('KeyA', 'KeyD', 'KeyW') | (auto[0][n - 1] || 0) | (q.has('t') && !demo && n % 90 > 70 ? 4 : 0), bits('ArrowLeft', 'ArrowRight', 'ArrowUp') | (auto[1][n - 1] || 0) | (q.has('t') && !demo && n < 14 ? 2 : 0));
   R.onEvents(s.events, s); if (n === 30) { R.addEmote(0, '❤️'); R.addEmote(1, '😂'); }
 }
 const opt = (time, alpha = 1) => ({ time, me, prev, alpha });

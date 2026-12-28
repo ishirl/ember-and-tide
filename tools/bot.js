@@ -9,7 +9,7 @@ export function controller(L, box, i) {
     get row() { return (c.p.y + PH) / T - 1; },              // row of the cell the feet are in
     ox() { return (c.o.x + PW / 2) / T - 0.5; }, orow() { return (c.o.y + PH) / T - 1; },
     ent(k) { return new Proxy({}, { get: (_, f) => box.s.e[k][f] }); }, // always the current state, even when a script keeps it
-    on(ch) { return L.ents.some((d, k) => d.chs && ['button', 'lever', 'receiver'].includes(d.type) && d.chs.includes(ch) && box.s.e[k].on); },
+    on(ch) { return L.ents.some((d, k) => d.chs && ['button', 'lever', 'receiver', 'code'].includes(d.type) && d.chs.includes(ch) && box.s.e[k].on); },
     toward(x) { const d = x - c.x; return Math.abs(d) < 0.06 ? 0 : d > 0 ? RIGHT : LEFT; },
     *hold(bits, n = 1) { for (let k = 0; k < n; k++) yield bits; },
     *wait(n = 1) { yield* c.hold(0, n); },
@@ -47,7 +47,7 @@ export function dump(L, s) {
   L.ents.forEach((d, k) => { const e = s.e[k];
     if (d.type === 'platform' || (d.type === 'crumble' && e.s !== 2)) { const h = d.type === 'platform' ? d.ph : 16; for (let y = Math.floor(e.y / T); y <= Math.floor((e.y + h - 1) / T); y++) for (let x = Math.floor(e.x / T); x <= Math.floor((e.x + d.pw - 1) / T); x++) put(x, y, d.type === 'crumble' ? '~' : '='); }
     else if (d.type === 'box') put(Math.round(e.x / T), Math.round(e.y / T), 'B');
-    else put(d.x, d.y, { button: 'n', lever: 'l', fan: 'A', portal: 'O', laser: '*', mirror: 'm', receiver: 'R', spring: 's', heart: 'h' }[d.type] || '?'); if (d.type === 'portal') put(d.x2, d.y2, 'O'); });
+    else put(d.x, d.y, { button: 'n', lever: 'l', fan: 'A', portal: 'O', laser: '*', mirror: 'm', receiver: 'R', spring: 's', heart: 'h', lantern: 'i', bell: 'u', code: 'K', sign: '?', freeze: 'f', balance: '=' }[d.type] || '?'); if (d.type === 'portal') put(d.x2, d.y2, 'O'); });
   L.gems.forEach((q, k) => { if (!s.gems[k]) put(Math.floor(q.x / T), Math.floor(q.y / T), q.kind); });
   L.doors.forEach((d, i) => put(Math.floor((d.x + 22) / T), Math.floor((d.y + 40) / T), i ? '4' : '3'));
   s.p.forEach((p, i) => put(Math.floor((p.x + PW / 2) / T), Math.floor((p.y + PH - 8) / T), i ? '@' : '!'));
@@ -55,7 +55,7 @@ export function dump(L, s) {
 }
 const COLS_ = 36;
 
-export function play(level, sol, { maxSteps = 60 * 60 * 8, trace = false } = {}) {
+export function play(level, sol, { maxSteps = 60 * 60 * 15, trace = false, mayDie = false } = {}) {
   const L = compileLevel(level), box = { s: createState(L), trace }, inputs = [];
   const gens = [sol.fire, sol.water].map((f, i) => f(controller(L, box, i)));
   const out = { L, inputs, ok: false, reason: '' };
@@ -69,7 +69,7 @@ export function play(level, sol, { maxSteps = 60 * 60 * 8, trace = false } = {})
     inputs.push(bits[0] | (bits[1] << 3));
     step(L, box.s, bits[0], bits[1]);
     if (trace) for (const e of box.s.events) if (!['step', 'land', 'push', 'jump'].includes(e.e)) console.log(`  [${box.s.total}] ${e.e} ${e.p === undefined ? '' : e.p ? 'water' : 'fire'} ${e.kind || ''} @${(e.x / T).toFixed(1)},${(e.y / T).toFixed(1)}`);
-    if (box.s.status === 'dead') { out.reason = `${box.s.p[0].dead ? 'fire' : 'water'} died`; break; }
+    if (box.s.status === 'dead' && !mayDie) { out.reason = `${box.s.p[0].dead ? 'fire' : 'water'} died`; break; }
     if (box.s.status === 'won') { out.ok = true; break; }
   }
   out.s = box.s; out.steps = inputs.length;

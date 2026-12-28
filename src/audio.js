@@ -106,6 +106,15 @@ function makeKit(ctx) {
     crumble: (t) => [0, 0.06, 0.13].forEach((d) => noise({ t: t + d, len: 0.12, vol: 0.45, f: 420 - d * 900 })),
     beam: (t) => [988, 1480].forEach((f, i) => tone({ t: t + i * 0.07, f, len: 0.55, vol: 0.06, a: 0.02 })),
     push: (t) => noise({ t, len: 0.15, vol: 0.42, f: 230 }),
+    // a match, then a warm chord opening up
+    lantern: (t) => { noise({ t, len: 0.22, vol: 0.1, f: 900, f2: 3400, a: 0.05 }); [294, 440, 587, 740].forEach((f, i) => tone({ t: t + 0.1 + i * 0.06, f, len: 1.1 - i * 0.12, type: 'triangle', vol: 0.09, a: 0.03 })); },
+    // inharmonic partials, like struck bronze
+    bell: (t) => [[1, 0.13, 1.5], [2.02, 0.07, 1.1], [2.76, 0.055, 0.8], [5.4, 0.025, 0.35]].forEach(([r, vol, len]) => tone({ t, f: 466 * r, len, vol, a: 0.002 })),
+    freeze: (t) => { noise({ t, len: 0.4, vol: 0.055, f: 3200, f2: 8000, type: 'highpass', a: 0.04 }); [1568, 1976, 2349, 3136].forEach((f, i) => tone({ t: t + i * 0.045, f, len: 0.32, vol: 0.045 })); },
+    thaw: (t) => [[620, 0], [480, 0.11], [760, 0.2], [400, 0.3]].forEach(([f, d]) => tone({ t: t + d, f, f2: f * 1.7, len: 0.1, vol: 0.1 })),
+    codeOk: (t) => { tone({ t, f: 587, len: 0.12, type: 'triangle', vol: 0.12 }); tone({ t: t + 0.07, f: 880, len: 0.3, type: 'triangle', vol: 0.11 }); },
+    codeBad: (t) => [233, 196].forEach((f, i) => tone({ t: t + i * 0.13, f, len: 0.2, type: 'square', vol: 0.07, cut: 900 })),
+    codeDone: (t) => { noise({ t, len: 0.08, vol: 0.2, f: 500 }); [587, 740, 880, 1175, 1480].forEach((f, i) => tone({ t: t + 0.06 + i * 0.07, f, len: 0.6, type: 'triangle', vol: 0.1 })); },
     click: (t) => tone({ t, f: 540, f2: 700, len: 0.07, type: 'triangle', vol: 0.1 }),
     emote: (t) => [700, 930].forEach((f, i) => tone({ t: t + i * 0.07, f, len: 0.12, vol: 0.1 })),
     join: (t) => [392, 494, 587, 784].forEach((f, i) => tone({ t: t + i * 0.1, f, len: 0.5, type: 'triangle', vol: 0.1 })),
@@ -115,7 +124,7 @@ function makeKit(ctx) {
   return { ctx, master, music, sfx, musicStep, PLAY };
 }
 
-const GAP = { step: 0.13, push: 0.16, land: 0.05, beam: 0.15, crumble: 0.1, gem: 0.03, button: 0.05, buttonOff: 0.05 };
+const GAP = { step: 0.13, push: 0.16, land: 0.05, beam: 0.15, crumble: 0.1, gem: 0.03, button: 0.05, buttonOff: 0.05, freeze: 0.2, thaw: 0.2, bell: 0.2, codeBad: 0.2 };
 
 export function createAudio(settings) {
   let kit = null, theme = 'menu', n = 0, next = 0, ducked = false;

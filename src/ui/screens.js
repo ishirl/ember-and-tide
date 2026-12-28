@@ -1,6 +1,7 @@
 import { h, icon, fill, text, toggle, fmtTime } from './dom.js';
 import { logo } from './logo.js';
-import { settings, progress, starCount, unlocked } from './store.js';
+import { settings, progress, starCount, unlocked, chapterOf } from './store.js';
+import { CHAPTERS } from '../levels/index.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const btn = (label, cls, onclick, ic, props) => h('button', { class: 'btn ' + (cls || ''), type: 'button', onclick, ...props }, ic && icon(ic), label);
@@ -95,73 +96,117 @@ export function lobbyScreen(app) {
   return el;
 }
 
-// The two strands of the map cross at every level: neither path gets anywhere without the other.
-const W = 1000, H = 300, X0 = 62, GAP = (W - 2 * X0) / 9;
+// Chapter 1: the two strands cross at every level, neither path gets anywhere without the other.
+const W = 1000, H = 300, X0 = 62;
 const nodeY = (i) => 138 + 42 * Math.sin(i * 1.15 + 0.4);
-function strand(sign, upto) {
+function strand(sign, upto, gap) {
   let d = '';
   for (let k = 0; k <= upto * 16; k++) {
     const i = k / 16;
-    d += `${k ? 'L' : 'M'}${(X0 + i * GAP).toFixed(1)} ${(nodeY(i) + sign * 40 * Math.sin(Math.PI * i)).toFixed(1)}`;
+    d += `${k ? 'L' : 'M'}${(X0 + i * gap).toFixed(1)} ${(nodeY(i) + sign * 40 * Math.sin(Math.PI * i)).toFixed(1)}`;
   }
   return d;
 }
+// Chapter 2: ten lanterns on two garlands, in no order. Each hangs on its own cord.
+const DROP = [118, 206, 134, 224, 150, 216, 128, 210, 144, 196];
+const garland = (sign, x) => 34 + 20 * Math.sin((x / W) * Math.PI * 4 + (sign > 0 ? 0 : Math.PI)) + 16 * Math.sin((x / W) * Math.PI);
+function rope(sign) { let d = ''; for (let x = -10; x <= W + 10; x += 10) d += `${d ? 'L' : 'M'}${x} ${garland(sign, x).toFixed(1)}`; return d; }
+const lampY = (k) => DROP[k % DROP.length];
 const mix = (i, n) => { const t = n > 1 ? i / (n - 1) : 0; return t < 0.5 ? `color-mix(in oklab, #ffa659, #f2d6c4 ${t * 200}%)` : `color-mix(in oklab, #f2d6c4, #6fd0ee ${(t - 0.5) * 200}%)`; };
 
 export function mapScreen(app) {
   const LV = app.LEVELS, o = app.online, host = !o || o.isHost;
   const el = h('main', { class: 'screen map' });
   const c = o && chip(app);
-  const inner = h('div', { class: 'inner' }), trail = h('div', { class: 'trail' }, inner);
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'strands'); svg.setAttribute('aria-hidden', 'true');
   const detail = h('section', { class: 'slab detail', 'aria-live': 'polite' });
-  inner.append(svg);
-  const nodes = LV.map((lv, i) => {
-    const n = h('button', { class: 'node', type: 'button', 'data-level': i + 1, style: { left: ((X0 + i * GAP) / W) * 100 + '%', top: (nodeY(i) / H) * 100 + '%', '--c1': mix(i, LV.length) }, onclick: () => app.select(i), ondblclick: () => play(i), onkeydown: (e) => {
-      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-      if (d && nodes[i + d]) { e.preventDefault(); nodes[i + d].focus(); app.select(i + d); }
-    } });
-    inner.append(n);
-    return n;
-  });
+  const nodes = [];
   const play = (i) => { if (unlocked(i)) app.chooseLevel(i); };
+  const maps = CHAPTERS.map((ch, ci) => {
+    const lamps = !!ch.open, n = ch.to - ch.from, gap = (W - 2 * X0) / Math.max(1, n - 1), xOf = (k) => X0 + k * gap;
+    const inner = h('div', { class: 'inner' });
+    const panel = h('div', { class: 'trail' + (lamps ? ' lamps' : ''), role: 'tabpanel', id: 'chapter-map-' + (ci + 1), 'aria-labelledby': 'chapter-' + (ci + 1), hidden: true }, inner);
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'strands'); svg.setAttribute('aria-hidden', 'true');
+    inner.append(svg);
+    for (let i = ch.from; i < ch.to; i++) {
+      const k = i - ch.from, y = lamps ? lampY(k) : nodeY(k);
+      nodes[i] = h('button', { class: 'node', type: 'button', 'data-level': i + 1, style: { left: (xOf(k) / W) * 100 + '%', top: (y / H) * 100 + '%', '--c1': mix(k, n) }, onclick: () => app.select(i), ondblclick: () => play(i), onkeydown: (e) => {
+        const to = i + (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0);
+        if (to !== i && to >= ch.from && to < ch.to) { e.preventDefault(); nodes[to].focus(); app.select(to); }
+      } });
+      inner.append(nodes[i]);
+    }
+    const path = (sign, d, cls) => `<path class="${cls}" stroke="${sign > 0 ? '#ff9a45' : '#55c4e6'}" d="${d}"/>`;
+    const drawLines = () => {
+      if (lamps) {
+        svg.innerHTML = Array.from({ length: n }, (_, k) => `<path class="cord" d="M${xOf(k)} ${garland(k % 2 ? -1 : 1, xOf(k)).toFixed(1)}V${lampY(k)}"/>`).join('') + path(1, rope(1), '') + path(-1, rope(-1), '');
+        return;
+      }
+      let reach = 0;
+      for (let k = 0; k < n; k++) if (unlocked(ch.from + k)) reach = k;
+      svg.innerHTML = [1, -1].map((s) => path(s, strand(s, n - 1, gap), 'bg') + (reach ? path(s, strand(s, reach, gap), '') : '')).join('');
+    };
+    return { panel, drawLines, inner };
+  });
+  const tabs = CHAPTERS.map((ch, ci) => h('button', { class: 'tab', type: 'button', role: 'tab', id: 'chapter-' + (ci + 1), 'aria-controls': 'chapter-map-' + (ci + 1), onclick: () => app.openChapter(ci), onkeydown: (e) => {
+    const n = CHAPTERS.length, to = { ArrowRight: (ci + 1) % n, ArrowLeft: (ci + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+    if (to == null) return;
+    e.preventDefault(); app.openChapter(to); tabs[to].focus();
+  } }));
   el.append(
     h('div', { class: 'topbar' }, iconBtn('back', o ? 'Leave the room' : 'Back to title', () => app.leave()), h('h2', {}, 'Choose a chamber'), h('div', { class: 'grow' }), c, o && host && iconBtn('swap', 'Swap characters', () => app.swapRoles()), menuTools(app)),
-    trail, detail);
+    h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Chapters' }, tabs),
+    ...maps.map((m) => m.panel), detail);
   let lastSel = -1;
   el.refresh = () => {
     c?.refresh();
-    let reach = 0;
+    const cur = chapterOf(app.sel);
+    CHAPTERS.forEach((ch, ci) => {
+      let stars = 0;
+      for (let i = ch.from; i < ch.to; i++) stars += starCount(progress[LV[i].id]?.s | 0);
+      const max = (ch.to - ch.from) * 3, on = ci === cur, tab = tabs[ci];
+      tab.setAttribute('aria-selected', on); tab.tabIndex = on ? 0 : -1;
+      tab.setAttribute('aria-label', `${ch.name}, levels ${ch.from + 1} to ${ch.to}, ${stars} of ${max} stars`);
+      fill(tab, h('span', {}, ch.name, h('small', {}, `Levels ${ch.from + 1} to ${ch.to}${ch.open ? ', in any order' : ''}`)), h('span', { class: 'sum' }, icon('star', stars ? 'g' : ''), `${stars}/${max}`));
+      maps[ci].panel.hidden = !on; maps[ci].drawLines();
+    });
     LV.forEach((lv, i) => {
       const p = progress[lv.id], open = unlocked(i), n = nodes[i];
-      if (open) reach = i;
+      if (!n) return;
       n.classList.toggle('locked', !open); n.classList.toggle('fresh', open && !p); n.classList.toggle('sel', i === app.sel);
       n.setAttribute('aria-label', `Level ${i + 1}, ${lv.name}${open ? '' : ', locked'}${p ? `, ${starCount(p.s)} of 3 stars` : ''}`);
       n.setAttribute('aria-pressed', i === app.sel);
       fill(n, open ? i + 1 : icon('lock'), p && h('span', { class: 'pips' }, [1, 2, 4].map((b) => icon('star', p.s & b ? 'on' : '')), icon('heart', p.h ? 'hh' : '')), o && app.wish === i && h('span', { class: 'hint-dot' }, `${app.name(1 - app.me)}?`));
     });
-    svg.innerHTML = [1, -1].map((s) => { const col = s > 0 ? '#ff9a45' : '#55c4e6'; return `<path class="bg" stroke="${col}" d="${strand(s, LV.length - 1)}"/>` + (reach ? `<path stroke="${col}" d="${strand(s, reach)}"/>` : ''); }).join('');
     const i = app.sel, lv = LV[i], p = progress[lv.id], open = unlocked(i), L = app.compiled(i);
     const go = host ? btn('Play', 'both', () => play(i), 'play', { id: 'play-level', disabled: !open }) : btn('Ask to play this', 'both', () => play(i), null, { id: 'play-level', disabled: !open });
+    const held = document.activeElement?.id === 'play-level';
     fill(detail,
       h('div', {}, h('h3', {}, `${i + 1}. ${lv.name}`), h('p', {}, open ? lv.hint : 'Finish the chamber before this one to open it.'),
         h('div', { class: 'stats' },
           h('span', {}, 'Best ', p ? fmtTime(p.t) : '–'), h('span', { class: 'fine' }, 'Par ', fmtTime(lv.par * 60)),
           h('span', {}, icon('gem', 'd'), `${p ? p.g : 0}/${L.gems.length}`), h('span', {}, icon('heart', p?.h ? 'hh' : ''), p?.h ? 'Found' : 'Not yet'))),
       go);
-    if (lastSel !== i) { lastSel = i; const n = nodes[i]; requestAnimationFrame(() => { trail.scrollLeft = n.offsetLeft - trail.clientWidth / 2; }); }
+    if (held) go.focus();
+    if (lastSel !== i) { lastSel = i; const n = nodes[i], trail = maps[cur].panel; requestAnimationFrame(() => { trail.scrollLeft = n.offsetLeft - trail.clientWidth / 2; }); }
   };
   el.refresh();
   return el;
 }
 
-export function endingScreen(app, tot) {
-  return h('main', { class: 'screen ending' },
-    h('canvas', { id: 'end-art', width: 1120, height: 500, 'aria-hidden': 'true' }),
-    h('h1', {}, h('span', { class: 'warm' }, app.name(0)), ' and ', h('span', { class: 'cool' }, app.name(1)), ' made it out together'),
-    h('p', {}, 'Ten chambers, and not one of them opens for a person alone. Every door needed the two of you, at the same moment, wherever you were sitting. The temple is quiet now, and the sky is the same one over both of you.'),
-    h('div', { class: 'stats' },
-      h('span', {}, icon('star', 'g'), `${tot.stars}/${tot.maxStars}`), h('span', {}, icon('gem', 'd'), `${tot.gems}/${tot.maxGems}`), h('span', {}, icon('heart', 'hh'), `${tot.hearts}/${tot.maxHearts}`), h('span', {}, 'Best run ', fmtTime(tot.time))),
-    h('div', { class: 'row mid' }, btn('Back to the map', 'both', () => app.toMap(), 'map', { id: 'end-map' })));
+export function endingScreen(app, ch, tot, all) {
+  const grand = ch > 0, both = (tail) => h('h1', {}, h('span', { class: 'warm' }, app.name(0)), ' and ', h('span', { class: 'cool' }, app.name(1)), tail);
+  const stats = (t) => h('div', { class: 'stats' },
+    h('span', {}, icon('star', 'g'), `${t.stars}/${t.maxStars}`), h('span', {}, icon('gem', 'd'), `${t.gems}/${t.maxGems}`), h('span', {}, icon('heart', 'hh'), `${t.hearts}/${t.maxHearts}`), h('span', {}, 'Best run ', fmtTime(t.time)));
+  const on = CHAPTERS[ch + 1];
+  return h('main', { class: 'screen ending' + (grand ? ' grand' : '') },
+    h('canvas', { id: 'end-art', 'data-grand': grand ? 1 : null, width: grand ? 1600 : 1120, height: grand ? 640 : 500, 'aria-hidden': 'true' }),
+    both(grand ? ', together at the top' : ' made it out together'),
+    h('p', {}, !grand ? 'Ten chambers, and not one of them opens for a person alone. Every door needed the two of you, at the same moment, wherever you were sitting. The temple is quiet now, and the sky is the same one over both of you.'
+      : 'You began at opposite ends of the temple and talked each other all the way up. The last lift would not move for one of you, and it never will. Now every lantern you lit is in the sky, and you can both see it from where you are.'),
+    grand && all.levels === app.LEVELS.length && h('p', { class: 'crown' }, icon('heart', 'hh'), `All ${all.levels} chambers cleared, ${all.stars} of ${all.maxStars} stars`),
+    stats(tot),
+    h('div', { class: 'row mid' },
+      on && btn(`On to ${on.name}`, 'both', () => app.toMap(ch + 1), 'play', { id: 'end-next' }),
+      btn('Back to the map', on ? '' : 'both', () => app.toMap(ch), 'map', { id: 'end-map' })));
 }

@@ -41,12 +41,60 @@ export function createBackdrop(canvas, still) {
 }
 
 const HEART = new Path2D('M0 9C-9 2-12-2-12-6.5A6 6 0 0 1 0-8 6 6 0 0 1 12-6.5C12-2 9 2 0 9Z');
-/** The last picture: both of them on a hill under one sky. */
+function stars(c, W, H, t, n, low) {
+  for (let i = 0; i < n; i++) { c.globalAlpha = 0.35 + 0.5 * Math.abs(Math.sin(t * 0.7 + i * 2.1)); c.fillStyle = '#fff3d9'; const r = 1 + rnd(i, 8) * 2.4; c.fillRect(rnd(i, 6) * W, rnd(i, 7) * H * low, r, r); }
+  c.globalAlpha = 1;
+}
+const drawPair = (c, drawCharacter, t, x, feet, apart, k) => {
+  const hop = Math.abs(Math.sin(t * 2.2)) * 5;
+  for (const [who, dx, f, off] of [['fire', -apart, 1, 0], ['water', apart, -1, 5]]) { c.save(); c.translate(x + dx, feet - Math.abs(hop - off)); c.scale(k, k); drawCharacter(c, who, { x: 0, y: 0, vx: 0, vy: 0, face: f, ground: true, t, scale: 1, pose: 'win', door: 0 }); c.restore(); }
+};
+function skyLantern(c, x, y, k, warm, lit) {
+  c.save(); c.translate(x, y); c.scale(k, k);
+  const g = c.createRadialGradient(0, 2, 2, 0, 2, 46); g.addColorStop(0, warm ? 'rgba(255,176,84,.55)' : 'rgba(110,214,246,.5)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.globalAlpha = lit; c.fillStyle = g; c.fillRect(-46, -44, 92, 92);
+  c.fillStyle = warm ? '#ffb45e' : '#7fd8f2'; c.beginPath(); c.moveTo(-11, 14); c.bezierCurveTo(-20, -4, -15, -21, 0, -21); c.bezierCurveTo(15, -21, 20, -4, 11, 14); c.closePath(); c.fill();
+  c.fillStyle = warm ? '#fff0c4' : '#e9fbff'; c.beginPath(); c.ellipse(0, 6, 7, 9, 0, 0, 7); c.fill();
+  c.fillStyle = warm ? '#8f3416' : '#17547f'; c.fillRect(-11, 13, 22, 3.5);
+  c.restore();
+}
+/** The end of chapter 2: the top of the temple, every lantern in the sky, fire and water rising into one arch. */
+export function drawGrandEnding(canvas, drawCharacter, t) {
+  const c = canvas.getContext('2d'), W = canvas.width, H = canvas.height, M = W / 2, top = H * 0.8;
+  c.clearRect(0, 0, W, H);
+  stars(c, W, H, t, 130, 0.8);
+  // two ribbons that start on either side and meet over the pair
+  c.lineCap = 'round';
+  for (const s of [-1, 1]) for (let k = 0; k < 7; k++) {
+    const sway = Math.sin(t * 0.5 + k * 0.6) * 12, peak = H * (0.06 + k * 0.035);
+    const g = c.createLinearGradient(M + s * W * 0.46, 0, M, 0), hue = s < 0 ? '255,146,66' : '85,196,230';
+    g.addColorStop(0, `rgba(${hue},0)`); g.addColorStop(0.35, `rgba(${hue},${0.42 - k * 0.045})`); g.addColorStop(1, `rgba(255,214,190,${0.5 - k * 0.05})`);
+    c.strokeStyle = g; c.lineWidth = 9 - k; c.beginPath(); c.moveTo(M + s * W * 0.47, H * 0.95);
+    c.bezierCurveTo(M + s * W * 0.42, H * 0.3 + sway, M + s * W * 0.2, peak + sway * 0.5, M, peak + 8); c.stroke();
+  }
+  for (let i = 0; i < 26; i++) {
+    const far = rnd(i, 11), u = (rnd(i, 12) + t * (0.012 + 0.016 * (1 - far))) % 1;
+    let x = W * (0.04 + rnd(i, 13) * 0.92); if (Math.abs(x - M) < W * 0.13) x += x < M ? -W * 0.13 : W * 0.13;
+    skyLantern(c, x + Math.sin(t * 0.4 + i * 1.7) * 10, H * (1 - u), 1.25 - far * 0.85, x < M, Math.min(1, Math.sin(Math.PI * u) * 1.7) * (1 - far * 0.45));
+  }
+  // the stepped summit
+  const g = c.createLinearGradient(W * 0.2, 0, W * 0.8, 0); g.addColorStop(0, '#a84524'); g.addColorStop(0.5, '#6a4d75'); g.addColorStop(1, '#23699a');
+  [[0.13, 0], [0.24, 0.075], [0.37, 0.145]].forEach(([w, dy]) => {
+    const y = top + H * dy; c.fillStyle = g; c.fillRect(M - W * w, y, W * w * 2, H - y);
+    c.fillStyle = '#f4e3cd'; c.globalAlpha = 0.75; c.fillRect(M - W * w, y, W * w * 2, 5); c.globalAlpha = 0.22; c.fillStyle = '#0c0811'; c.fillRect(M - W * w, y + H * 0.07, W * w * 2, 5); c.globalAlpha = 1;
+  });
+  // one heart above them, beating
+  const beat = 1 + 0.07 * Math.max(0, Math.sin(t * 4.2)) ** 3, halo = c.createRadialGradient(M, H * 0.22, 4, M, H * 0.22, 130);
+  halo.addColorStop(0, 'rgba(255,150,170,.6)'); halo.addColorStop(1, 'rgba(255,150,170,0)'); c.fillStyle = halo; c.fillRect(M - 130, H * 0.22 - 130, 260, 260);
+  c.save(); c.translate(M, H * 0.22); c.scale(4.6 * beat, 4.6 * beat);
+  const hg = c.createLinearGradient(-9, 0, 9, 0); hg.addColorStop(0, '#ff9a45'); hg.addColorStop(0.5, '#ff7d9c'); hg.addColorStop(1, '#55c4e6'); c.fillStyle = hg; c.fill(HEART); c.restore();
+  drawPair(c, drawCharacter, t, M, top + 2, 88, 4);
+}
+/** The end of chapter 1: both of them on a hill under one sky. */
 export function drawEnding(canvas, drawCharacter, t) {
   const c = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
   c.clearRect(0, 0, W, H);
-  for (let i = 0; i < 60; i++) { c.globalAlpha = 0.35 + 0.5 * Math.abs(Math.sin(t * 0.7 + i * 2.1)); c.fillStyle = '#fff3d9'; const r = 1 + rnd(i, 8) * 2.4; c.fillRect(rnd(i, 6) * W, rnd(i, 7) * H * 0.62, r, r); }
-  c.globalAlpha = 1;
+  stars(c, W, H, t, 60, 0.62);
   const g = c.createLinearGradient(W * 0.2, 0, W * 0.8, 0); g.addColorStop(0, '#c9562c'); g.addColorStop(0.5, '#5d4468'); g.addColorStop(1, '#2a7fb4');
   c.fillStyle = g; c.beginPath(); c.moveTo(0, H); c.quadraticCurveTo(W / 2, H * 0.5, W, H); c.fill();
   for (let i = 0; i < 7; i++) {
@@ -54,6 +102,5 @@ export function drawEnding(canvas, drawCharacter, t) {
     c.save(); c.globalAlpha = Math.sin(Math.PI * u) * 0.9; c.translate(W / 2 + Math.sin(i * 2.4 + t * 0.6) * (30 + u * 130), H * 0.42 - u * H * 0.36); const k = 1 + (i % 3) * 0.6; c.scale(k, k);
     c.fillStyle = i % 2 ? '#ff7d9c' : '#ffc2cf'; c.fill(HEART); c.restore();
   }
-  const feet = H * 0.775, hop = Math.abs(Math.sin(t * 2.2)) * 5;
-  for (const [who, x, f, k] of [['fire', W / 2 - 58, 1, 0], ['water', W / 2 + 58, -1, 5]]) { c.save(); c.translate(x, feet - Math.abs(hop - k)); c.scale(3.6, 3.6); drawCharacter(c, who, { x: 0, y: 0, vx: 0, vy: 0, face: f, ground: true, t, scale: 1, pose: 'win', door: 0 }); c.restore(); }
+  drawPair(c, drawCharacter, t, W / 2, H * 0.775, 78, 3.6);
 }

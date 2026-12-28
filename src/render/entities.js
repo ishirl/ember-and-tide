@@ -26,10 +26,10 @@ export function makePool(ctx, run) {
   g.addColorStop(0, stops[0]); g.addColorStop(0.35, stops[1]); g.addColorStop(1, stops[2]);
   return { ...run, fill: g };
 }
-export function drawPool(ctx, p, t, low) {
+export function drawPool(ctx, p, t, low, ice = 0) { // ice 0..1: a crust keeps the surface still
   const { x, y, w, ch, c } = p, top = y + 7;
-  ctx.save(); basinPath(ctx, x, y, w); ctx.clip();
-  const amp = ch === 'L' ? 1.6 : ch === 'W' ? 2.2 : 0.9, len = ch === 'W' ? 0.16 : 0.1, sp = ch === 'L' ? 1.6 : ch === 'W' ? 3.4 : 0.9;
+  ctx.save(); basinPath(ctx, p.bx ?? x, y, p.bw ?? w); ctx.clip(); if (p.bx !== undefined) { ctx.beginPath(); ctx.rect(x, y - 8, w, 48); ctx.clip(); }
+  const amp = (ch === 'L' ? 1.6 : ch === 'W' ? 2.2 : 0.9) * (1 - ice), len = ch === 'W' ? 0.16 : 0.1, sp = ch === 'L' ? 1.6 : ch === 'W' ? 3.4 : 0.9;
   const surf = (px, o = 0) => top + Math.sin(px * len + t * sp + o) * amp + Math.sin(px * len * 0.53 - t * sp * 0.7 + o) * amp * 0.6;
   const line = (o, dy) => { ctx.beginPath(); for (let q = 0; q <= w; q += 6) ctx.lineTo(x + q, surf(x + q, o) + dy); };
   line(0, 0); ctx.lineTo(x + w, y + 30); ctx.lineTo(x, y + 30); ctx.closePath(); ctx.fillStyle = p.fill; ctx.fill();
@@ -55,7 +55,7 @@ export function drawPool(ctx, p, t, low) {
   }
   ctx.restore();
   // above the surface
-  if (ch === 'L') {
+  if (ice > 0.4) { /* nothing gets through the crust */ } else if (ch === 'L') {
     for (let i = 0; i < p.n * (low ? 1 : 2); i++) { // flame wisps
       const px = x + 9 + i * (low ? 32 : 16) + hash(i, c, 10) * 5, k = 0.5 + 0.5 * Math.sin(t * 5 + i * 2.1), h = 6 + k * 8, sw = Math.sin(t * 4 + i) * 2.5;
       ctx.fillStyle = 'rgba(255,150,40,.85)'; ctx.beginPath(); ctx.moveTo(px - 4.5, top + 1); ctx.quadraticCurveTo(px - 3, top - h * 0.5, px + sw, top - h); ctx.quadraticCurveTo(px + 4, top - h * 0.4, px + 4.5, top + 1); ctx.fill();
@@ -97,13 +97,13 @@ export function whoIcon(ctx, sp, who, x, y, r) {
 }
 
 // ---------- entities ----------
-export function drawButton(ctx, sp, d, ci, press, t) {
+export function drawButton(ctx, sp, d, ci, press, t, symPlate) {
   const x = d.px + 16, y = d.py + T, h = 10 - press * 7;
   if (press > 0.3) glow(ctx, x, y - 4, 30, ci.color, press * 0.55);
   ctx.fillStyle = press > 0.5 ? lighten(ci.color, 0.35) : ci.color; rr(ctx, x - 11, y - 3 - h, 22, h + 2, 5); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.55)'; rr(ctx, x - 8, y - 2 - h, 16, 2.2, 1); ctx.fill();
   sp.draw(ctx, 'btnbase', x - 16, y - 5, 32, 6, (c) => { c.fillStyle = INK; rr(c, 0, 0, 32, 6, 2.5); c.fill(); c.fillStyle = '#8a90a0'; rr(c, 1.5, 1, 29, 2.2, 1); c.fill(); });
-  plaque(ctx, sp, ci, x, y + 16, 8);
+  if (symPlate) symPlate(ctx, sp, d.sym, x, y + 16); else plaque(ctx, sp, ci, x, y + 16, 8);
   if (d.who) whoIcon(ctx, sp, d.who, x, y - 25 + Math.sin(t * 2.6) * 1.5, 7);
 }
 export function drawLever(ctx, sp, d, ci, k) {

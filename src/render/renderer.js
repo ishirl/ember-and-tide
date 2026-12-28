@@ -6,13 +6,15 @@ import { clamp, lerp, rgba, glow, colorDist } from './util.js';
 import { bakeLayers, gridOf, runsOf, isPool, placeLamps } from './bake.js';
 import { createParticles } from './particles.js';
 import * as E from './entities.js';
+import * as P from './pieces2.js';
+import { createDark } from './dark.js';
 
 const NEUTRAL = '#dfe4ee', EMOTE_S = 2.5, YOU_S = 3;
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
-  const sp = E.createSprites(), fx = createParticles();
+  const sp = E.createSprites(), fx = createParticles(), night = createDark();
   const cam = { s: 1, ox: 0, oy: 0, cw: 1, ch: 1 };
   const emotes = [null, null];
   let quality = 'high', L = null, th = getTheme(), lv = null, layers = null, bakedS = 0, dirtyAt = 0;
@@ -22,7 +24,12 @@ export function createRenderer(canvas) {
   // stable channel -> colour + symbol, by order of appearance in the level
   function channelInfo(ents) {
     const ids = new Map();
-    for (const d of ents) for (const c of d.chs || []) if (!ids.has(c)) ids.set(c, ids.size);
+    const add = (c) => { if (!ids.has(c)) ids.set(c, ids.size); };
+    const late = new Set(ents.filter((d) => d.type === 'button' && d.sym).flatMap((d) => d.chs || [])); // shown as wall symbols: they must not use up the 16 channel badges
+    for (const d of ents) for (const c of d.chs || []) if (!late.has(c)) add(c);
+    for (const c of late) add(c);
+    for (const d of ents) for (const c of d.seq || []) add(c);
+    channelInfo.badge = (c) => { const i = ids.get(c) || 0; return { key: String(i), color: CH_COLORS[i % CH_COLORS.length], sym: i }; };
     return ents.map((d) => {
       const list = (d.chs || []).map((c) => ids.get(c));
       if (!list.length) return d.type === 'platform' ? { key: 'n' + (d.color || ''), color: d.color || NEUTRAL, sym: 0, syms: [] } : null;
@@ -54,7 +61,24 @@ export function createRenderer(canvas) {
       failed.set(id, n + 1); for (let i = 0; i < 16; i++) ctx.restore(); beginWorld(); // drop any half-finished clip or transform
     }
   }
-  const each = (type, fn) => { for (const k of lv[type]) safe(type + ' ' + k, () => fn(k, L.ents[k])); };
+  let g = ctx, viewer = null, cur = null; // g: where entities are drawn (a scratch canvas while something is revealed by light)
+  const other = (who) => viewer !== null && who && (viewer === 0) !== (who === 'fire'); // private to the partner
+  const LIT_BY = { fire: [0], water: [1], both: [0, 1] };
+  function rectsOf(k, d) { // where an entity is now, with room for badges
+    const e = cur.e[k] || {}, R = (x, y, w, h, m = 34) => ({ x: x - m, y: y - m, w: w + m * 2, h: h + m * 2 });
+    if (d.type === 'portal') return [[d.px, d.py], [d.px2, d.py2], ...(d.px3 === undefined ? [] : [[d.px3, d.py3]])].map(([x, y]) => R(x, y, 32, 64));
+    if (d.type === 'laser') { const xs = [d.px, d.px + 32], ys = [d.py, d.py + 32]; (e.pts || []).forEach((v, i) => (i & 1 ? ys : xs).push(v)); const x = Math.min(...xs), y = Math.min(...ys); return [R(x, y, Math.max(...xs) - x, Math.max(...ys) - y, 22)]; }
+    if (d.type === 'code') { const q = P.codeRect(d); return [R(q.x, q.y, q.w, q.h)]; }
+    return [R(e.x ?? d.px, e.y ?? d.py, d.pw || T, d.ph || T)];
+  }
+  function each(type, fn) {
+    for (const k of lv[type]) {
+      const d = L.ents[k]; if (other(d.see)) continue;
+      const who = lv.dark && LIT_BY[d.glow];
+      if (who) safe(type + ' ' + k, () => { for (const q of rectsOf(k, d)) night.reveal(ctx, Math.min(2, cam.s), q, who, (c) => { g = c; try { fn(k, d); } finally { g = ctx; } }); });
+      else safe(type + ' ' + k, () => fn(k, d));
+    }
+  }
   function resize() {
     const cw = canvas.clientWidth || window.innerWidth || W, ch = canvas.clientHeight || window.innerHeight || H;
     const dpr = Math.min(window.devicePixelRatio || 1, quality === 'low' ? 1.25 : 2);
@@ -67,8 +91,16 @@ export function createRenderer(canvas) {
     bakedS = clamp(cam.s, 0.5, quality === 'low' ? 1.25 : 2.4); sp.reset(Math.max(1, bakedS));
     layers = bakeLayers(L, th, bakedS, lv.lamps, (c) => {
       const part = (fn) => { c.save(); try { fn(); } catch (err) { console.error('renderer: bake', err); } c.restore(); };
-      L.ents.forEach((d, k) => { if (d.type === 'platform') part(() => E.bakeTrack(c, d, lv.ci[k])); });
+      L.ents.forEach((d, k) => { if (d.type === 'platform' && !hiddenAtTimes(d)) part(() => E.bakeTrack(c, d, lv.ci[k])); });
       L.doors.forEach((d, i) => d && part(() => E.bakeDoorFrame(c, d, i, th)));
+    });
+  }
+  const hiddenAtTimes = (d) => d.see || (L.level.dark && d.glow); // nothing about these may be baked in
+  function poolRuns() { // pools are cut where a freezing part begins or ends
+    return runsOf(L, isPool).flatMap((r) => {
+      const fz = L.ents.flatMap((d, k) => (d.type === 'freeze' && d.y === r.r && d.x < r.c + r.n && d.x + d.w > r.c ? [k] : [])); if (!fz.length) return [r];
+      const cuts = [...new Set([r.c, r.c + r.n, ...fz.flatMap((k) => [L.ents[k].x, L.ents[k].x + L.ents[k].w])])].filter((c) => c >= r.c && c <= r.c + r.n).sort((a, b) => a - b);
+      return cuts.slice(1).map((e, i) => { const c = cuts[i], n = e - c; return { ...r, c, n, x: c * T, w: n * T, bx: r.x, bw: r.w, fz: fz.filter((k) => L.ents[k].x <= c && L.ents[k].x + L.ents[k].w >= e) }; });
     });
   }
   function setLevel(level) {
@@ -76,11 +108,21 @@ export function createRenderer(canvas) {
     const g = gridOf(L), ci = channelInfo(L.ents);
     failed.clear();
     lv = {
-      ci, lamps: placeLamps(L, g), pools: runsOf(L, isPool).map((r) => E.makePool(ctx, r)), belts: runsOf(L, (c) => c === '<' || c === '>'), ice: runsOf(L, (c) => c === 'I'),
+      ci, dark: !!L.level.dark, lamps: L.level.dark ? [] : placeLamps(L, g), pools: poolRuns().map((r) => E.makePool(ctx, r)), belts: runsOf(L, (c) => c === '<' || c === '>'), ice: runsOf(L, (c) => c === 'I'),
       gate: portalInfo(L.ents, ci),
-      an: new Float32Array(L.ents.length).fill(-1), spin: new Float32Array(L.ents.length),
+      an: new Float32Array(L.ents.length).fill(-1), an2: new Float32Array(L.ents.length), px: new Float32Array(L.ents.length).fill(NaN), spin: new Float32Array(L.ents.length),
     };
-    for (const n of ['platform', 'crumble', 'fan', 'portal', 'button', 'lever', 'spring', 'laser', 'mirror', 'receiver', 'heart', 'box']) lv[n] = L.ents.flatMap((d, k) => (d.type === n ? [k] : []));
+    for (const n of ['platform', 'crumble', 'fan', 'portal', 'button', 'lever', 'spring', 'laser', 'mirror', 'receiver', 'heart', 'box', 'lantern', 'balance', 'bell', 'freeze', 'code', 'sign']) lv[n] = L.ents.flatMap((d, k) => (d.type === n ? [k] : []));
+    // looks shared by several entities: twins, bells and the crates they reset, balances, code slots
+    const twins = [...new Set(L.ents.filter((d) => d.type === 'box' && d.twin !== undefined).map((d) => d.twin))]; lv.twins = twins.map((id) => ({ ids: lv.box.filter((k) => L.ents[k].twin === id), k: 0 }));
+    lv.crate = L.ents.map((d) => { if (d.type !== 'box') return null; const b = d.id === undefined ? -1 : lv.bell.findIndex((k) => (L.ents[k].boxes || []).includes(d.id)), o = {}; if (d.twin !== undefined) { o.twin = twins.indexOf(d.twin); o.flip = !!d.flip; } if (d.mirror) o.mirror = d.mirror; if (b >= 0) o.bell = b; return Object.keys(o).length ? o : null; });
+    lv.rigs = new Map(lv.balance.map((k, n) => [k, { rig: P.rigBalance(L, L.ents[k], g), col: P.BAL_COLORS[n % P.BAL_COLORS.length], n, sides: L.ents.flatMap((d, j) => (d.bal === k ? [j] : [])) }]));
+    lv.slots = new Map(lv.code.map((k) => [k, (L.ents[k].seq || []).map((c) => { const b = L.ents.find((d) => d.type === 'button' && d.sym && (d.chs || []).includes(c)); return b ? { sym: b.sym } : { ci: channelInfo.badge(c) }; })]));
+    lv.ceil = new Map(lv.bell.map((k) => { const d = L.ents[k]; let r = clamp(d.y | 0, 0, 21); while (r > 0 && !g.solid(d.x | 0, r)) r--; return [k, (r + 1) * T]; }));
+    lv.lights = []; for (const p of lv.pools) lv.lights.push([p.x + p.w / 2, p.y + 6, p.w / 2 + 62, 62, 0.8]); for (const d of L.doors) if (d) lv.lights.push([d.x + d.w / 2, d.y + 30, 86, 86, 0.85]);
+    // a "?" that shares its place with a real symbol only means something to the one who cannot see it: a shared screen skips it
+    lv.cover = new Set(lv.sign.filter((k) => { const d = L.ents[k]; return d.sym === 'question' && d.see && L.ents.some((o) => o.type === 'sign' && o !== d && o.sym !== 'question' && o.x === d.x && o.y === d.y); }));
+    lv.priv = L.ents.flatMap((d, k) => (d.see ? [k] : []));
     fx.clear(); emotes[0] = emotes[1] = null; t0 = null; shake = 0; fadeIn = 0; lastStatus = 'play';
     resize(); bake(); dirtyAt = 0;
   }
@@ -88,11 +130,13 @@ export function createRenderer(canvas) {
   // ---------- events ----------
   const low = () => quality === 'low';
   const N = (n) => (low() ? Math.ceil(n * 0.4) : n);
+  const HUSH = { button: 1, lever: 1, beam: 1, crumble: 1, spring: 1, bell: 1, heart: 1 };
   const TINT = [['#ffb13d', '#ff6a2b', '#ffe59a'], ['#8fdcff', '#38a8ff', '#e2f7ff']];
   function onEvents(events, s) {
     if (!events || !L) return;
     for (const v of events) {
       const p = v.p !== undefined && s ? s.p[v.p] : null, x = v.x ?? (p ? p.x + PW / 2 : W / 2), y = v.y ?? (p ? p.y + PH : H / 2), c = TINT[v.p === 1 ? 1 : 0];
+      if (lv.priv.length && HUSH[v.e] && lv.priv.some((k) => other(L.ents[k].see) && Math.abs(L.ents[k].px + (L.ents[k].pw || T) / 2 - x) < 3 && Math.abs(L.ents[k].py + 16 - y) < 20)) continue; // sparks must not give away what only the partner sees
       switch (v.e) {
         case 'jump': for (let i = N(7); i--;) fx.add('smoke', x + rnd(-8, 8), y - 2, rnd(-45, 45), rnd(-22, 4), rnd(0.25, 0.45), rnd(2, 4), th.cap, 0, 0.45, 3); break;
         case 'land': for (let i = N(10); i--;) { const d = i & 1 ? 1 : -1; fx.add('smoke', x + d * 6, y - 2, d * rnd(30, 95), rnd(-24, -2), rnd(0.25, 0.5), rnd(2, 4.5), th.cap, 0, 0.5, 4); } break;
@@ -111,6 +155,13 @@ export function createRenderer(canvas) {
           shake = 1;
           for (let i = N(24); i--;) fx.add('smoke', x + rnd(-10, 10), y + rnd(-18, 18), rnd(-55, 55), rnd(-110, -15), rnd(0.5, 1), rnd(5, 10), v.p === 1 ? '#dff4ff' : '#6b6268', -30, 0.6, 2);
           for (let i = N(18); i--;) fx.add(v.p === 1 ? 'drop' : 'glow', x, y, rnd(-150, 150), rnd(-230, -40), rnd(0.5, 0.9), v.p === 1 ? 3.4 : 6, c[i % 3], 430); break;
+        case 'lantern': for (let i = N(34); i--;) { const a = rnd(0, 6.283), q = rnd(50, 210); fx.add(i % 4 ? 'glow' : 'star', x, y - 28, Math.cos(a) * q, Math.sin(a) * q - 30, rnd(0.5, 1.1), rnd(5, 9), i3('#ffb13d', '#fff0b0', '#ff7a45', '#7fd0ff'), 30, 1, 2.2); } break;
+        case 'bell': for (let i = N(14); i--;) { const a = rnd(0, 6.283); fx.add('star', x, y, Math.cos(a) * 110, Math.sin(a) * 110, rnd(0.4, 0.7), 6, '#ffe59a', 0, 1, 2.5); }
+          for (const k of lv.bell) { const d = L.ents[k]; if (Math.abs(d.px + 16 - x) < 2 && Math.abs(d.py + 16 - y) < 2) for (const j of lv.box) if ((d.boxes || []).includes(L.ents[j].id)) for (let i = N(9); i--;) fx.add('smoke', L.ents[j].px + rnd(0, 30), L.ents[j].py + rnd(6, 30), rnd(-40, 40), rnd(-40, 0), rnd(0.35, 0.7), rnd(3, 6), '#fff0c8', 0, 0.55, 3); } break;
+        case 'codeBad': case 'codeOk': case 'codeDone': for (const k of lv.code) { const d = L.ents[k]; if (Math.abs(d.px + 16 - x) > 2 || Math.abs(d.py + 16 - y) > 2 || other(d.see)) continue; const q = P.codeRect(d); if (v.e === 'codeBad') lv.an2[k] = 1;
+          for (let i = N(v.e === 'codeDone' ? 26 : 7); i--;) fx.add(v.e === 'codeDone' ? 'star' : 'glow', q.x + rnd(4, q.w - 4), q.y + rnd(4, q.h), rnd(-70, 70), rnd(-120, -20), rnd(0.3, 0.8), rnd(4, 7), v.e === 'codeBad' ? '#ff6a5a' : v.e === 'codeDone' ? '#a8ff94' : '#fff0b0', 120); } break;
+        case 'freeze': case 'thaw': for (const k of lv.freeze) { const d = L.ents[k]; if (Math.abs(d.py - y) > 2 || Math.abs(d.px + (d.w * T) / 2 - x) > 2) continue; for (let i = N(d.w * 6); i--;) { const q = d.px + rnd(2, d.w * T - 2);
+          if (v.e === 'freeze') fx.add(i & 1 ? 'star' : 'dot', q, y + rnd(-4, 6), rnd(-14, 14), rnd(-46, -8), rnd(0.5, 1), rnd(2, 5), '#e2f8ff', 20, 0.9); else fx.add(i % 3 ? 'smoke' : 'drop', q, y + rnd(-2, 6), rnd(-10, 10), rnd(-52, -14), rnd(0.4, 0.8), rnd(2.4, 5), '#d5f0ff', i % 3 ? -10 : 220, 0.5); } } break;
         case 'respawn': fadeIn = 0.35; if (s) for (let i = 0; i < 2; i++) for (let k = N(12); k--;) fx.add('glow', s.p[i].x + rnd(0, PW), s.p[i].y + PH, rnd(-14, 14), rnd(-120, -30), rnd(0.4, 0.8), 5, TINT[i][k % 3]); break;
         case 'win': for (const d of L.doors) for (let i = N(26); i--;) fx.add('heart', d.x + d.w / 2 + rnd(-20, 20), d.y + rnd(10, 50), rnd(-80, 80), rnd(-190, -50), rnd(1, 2.2), rnd(4, 9), ['#ff7a5c', '#5db4ff', '#ff8fc0'][i % 3], 40, 1, 0.8); break;
       }
@@ -160,30 +211,69 @@ export function createRenderer(canvas) {
     const S = cam.s, q = shake * shake * 7 * S;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = th.bar; ctx.fillRect(0, 0, cam.cw, cam.ch);
     frameX = cam.ox + Math.sin(t * 71) * q; frameY = cam.oy + Math.cos(t * 83) * q; beginWorld();
-    const se = s.e, ci = lv.ci;
+    const se = s.e, ci = lv.ci; viewer = me === 0 || me === 1 ? me : null; cur = s; g = ctx;
+    const pos = (k) => at(se[k], old && old.e[k], alpha, tmp), stands = (i, x, y, w) => { const p = s.p[i]; return !p.dead && p.ground && Math.abs(p.y + PH - y) < 3 && p.x + PW > x && p.x < x + w; };
+    const near = (i, d) => !s.p[i].dead && Math.hypot(posP[i].x + PW / 2 - d.px - 16, posP[i].y + PH / 2 - d.py - 16) < 1.6 * T;
+    if (lv.dark) night.update(s, posP, t);
     ctx.drawImage(layers.back, 0, 0, W, H);
     safe('lamps', () => { for (const l of lv.lamps) E.drawLampLight(ctx, l, th, t); });
     for (let i = 0; i < 2; i++) safe('door ' + i, () => E.drawDoor(ctx, sp, L.doors[i], i, s.status === 'won' ? 1 : s.p[i].door, t));
-    each('fan', (k, d) => { const on = ease(k, se[k].on ? 1 : 0, dt, 6); lv.spin[k] += dt * 22 * on; E.drawFan(ctx, sp, d, ci[k], on, lv.spin[k], t, lo); });
-    each('portal', (k, d) => { const v = lv.gate[k]; E.drawPortal(ctx, d.px + 16, d.py + 32, v.col, t, lo); E.drawPortal(ctx, d.px2 + 16, d.py2 + 32, v.col, t, lo); });
-    each('platform', (k, d) => { const p = at(se[k], old && old.e[k], alpha, tmp); E.drawPlatform(ctx, sp, k, d, p.x, p.y, ci[k], se[k].on); });
-    each('crumble', (k, d) => { const p = at(se[k], old && old.e[k], alpha, tmp); E.drawCrumble(ctx, sp, d, se[k], th, p.x, p.y, t); });
+    each('sign', (k, d) => { if (viewer !== null || !lv.cover.has(k)) P.drawSign(g, sp, d); });
+    each('fan', (k, d) => { const on = ease(k, se[k].on ? 1 : 0, dt, 6); lv.spin[k] += dt * 22 * on; if (d.dir === 'left' || d.dir === 'right') P.drawSideFan(g, sp, d, ci[k], on, lv.spin[k], t, lo); else { E.drawFan(g, sp, d, ci[k], on, lv.spin[k], t, lo); if (d.boxes) P.drawLiftMarks(g, d, on, t); } });
+    each('portal', (k, d) => { const v = lv.gate[k]; if (d.px3 === undefined) { E.drawPortal(g, d.px + 16, d.py + 32, v.col, t, lo); E.drawPortal(g, d.px2 + 16, d.py2 + 32, v.col, t, lo); return; }
+      const q = ease(k, se[k].on ? 1 : 0, dt, 9); E.drawPortal(g, d.px + 16, d.py + 32, v.col, t, lo);
+      for (const [x, y, shut] of [[d.px2, d.py2, q], [d.px3, d.py3, 1 - q]]) { if (shut < 0.6) E.drawPortal(g, x + 16, y + 32, v.col, t, lo); if (shut > 0.02) P.drawClosedPortal(g, x + 16, y + 32, v.col, Math.min(1, shut * 1.4)); } });
+    each('platform', (k, d) => { if (hiddenAtTimes(d) && d.bal === undefined) E.bakeTrack(g, d, ci[k]); });
+    each('balance', (k, d) => { const r = lv.rigs.get(k), pl = r.sides.map((j) => { const p = pos(j); return { x: p.x, y: p.y, w: L.ents[j].pw }; }), vy = r.sides.length ? se[r.sides[0]].vy || 0 : 0;
+      lv.an2[k] += (vy - lv.an2[k]) * Math.min(1, dt * 5); P.drawBalance(g, sp, r.rig, r.col, pl, pl[0] ? pl[0].y - d.py : 0, Math.sin(t * 9) * lv.an2[k] * 1.6); });
+    each('platform', (k, d) => { const p = pos(k), b = d.bal !== undefined && lv.rigs.get(d.bal);
+      if (b) { P.drawPan(g, sp, p.x, p.y, d.pw, d.ph, b.col, b.n); return; }
+      E.drawPlatform(g, sp, k, d, p.x, p.y, ci[k], se[k].on); if (d.both) P.drawBothMark(g, p.x, p.y, d.pw, d.ph, stands(0, se[k].x, se[k].y, d.pw), stands(1, se[k].x, se[k].y, d.pw), t); });
+    each('crumble', (k, d) => { const p = pos(k); E.drawCrumble(g, sp, d, se[k], th, p.x, p.y, t); });
     ctx.drawImage(layers.front, 0, 0, W, H);
-    for (const p of lv.pools) safe('pool ' + p.c + ',' + p.r, () => E.drawPool(ctx, p, t, lo));
-    each('fan', (k, d) => { if (ci[k]) E.plaque(ctx, sp, ci[k], d.px + 16, d.py + d.ph + 16, 8); }); // left end, clear of a pool emblem below
-    each('portal', (k, d) => { const v = lv.gate[k]; E.drawPortalBadge(ctx, sp, d.px + 16, d.py + 32, v.col, v.name); E.drawPortalBadge(ctx, sp, d.px2 + 16, d.py2 + 32, v.col, v.name); }); // over the stone, so low ceilings never cut it off
+    each('freeze', (k) => { ease(k, se[k].on ? 1 : 0, dt, 7); });
+    for (const p of lv.pools) safe('pool ' + p.c + ',' + p.r, () => { const k = p.fz ? p.fz.reduce((a, j) => Math.max(a, lv.an[j]), 0) : 0; E.drawPool(ctx, p, t, lo, k); if (k > 0) P.drawFrost(ctx, p, k, t); });
+    each('freeze', (k, d) => P.drawFreezeBadge(g, sp, d.chs && d.chs.length ? ci[k] : null, d.px + (d.w * T) / 2, d.py + T + 12, lv.an[k]));
+    each('fan', (k, d) => { if (d.dir || d.boxes) P.drawFanBadges(g, sp, d, ci[k]); else if (ci[k]) E.plaque(g, sp, ci[k], d.px + 16, d.py + d.ph + 16, 8); }); // left end, clear of a pool emblem below
+    each('portal', (k, d) => { const v = lv.gate[k], three = d.px3 !== undefined; E.drawPortalBadge(g, sp, d.px + 16, d.py + 32, v.col, v.name); // over the stone, so low ceilings never cut it off
+      if (!three) E.drawPortalBadge(g, sp, d.px2 + 16, d.py2 + 32, v.col, v.name);
+      else { P.drawExitBadge(g, sp, d.px2 + 16, d.py2 + 32, v.col, v.name + '1', !se[k].on); P.drawExitBadge(g, sp, d.px3 + 16, d.py3 + 32, v.col, v.name + '2', se[k].on); P.drawRoute(g, sp, d.px + 16, d.py + 64 + 14, v.col, d.chs && d.chs.length ? ci[k] : null, se[k].on ? 2 : 1); }
+      if (d.boxes) for (const [x, y] of [[d.px, d.py], [d.px2, d.py2], ...(three ? [[d.px3, d.py3]] : [])]) P.crateIcon(g, sp, x + 16, y + 55); });
     safe('belts', () => { for (const r of lv.belts) E.drawBelt(ctx, r, t); });
     safe('ice', () => { for (const r of lv.ice) E.drawIce(ctx, r, t); });
-    each('button', (k, d) => E.drawButton(ctx, sp, d, ci[k], ease(k, se[k].on ? 1 : 0, dt, 22), t));
-    each('lever', (k, d) => E.drawLever(ctx, sp, d, ci[k], ease(k, se[k].on ? 1 : 0, dt, 14)));
-    each('spring', (k, d) => E.drawSpring(ctx, sp, d, se[k].t));
-    each('mirror', (k, d) => E.drawMirror(ctx, sp, d, ci[k], (ease(k, se[k].a === '/' ? 0 : 1, dt, 12) - 0.5) * Math.PI * 0.5));
-    each('receiver', (k, d) => E.drawReceiver(ctx, sp, d, ci[k], ease(k, se[k].on ? 1 : 0, dt, 12), t));
-    each('laser', (k) => { if (se[k].on) E.drawBeam(ctx, se[k].pts, t, lo); });
-    each('laser', (k, d) => E.drawLaser(ctx, sp, d, ci[k], se[k].on));
+    each('code', (k, d) => { lv.an2[k] = Math.max(0, lv.an2[k] - dt * 1.7); P.drawCode(g, sp, d, d.chs && d.chs.length ? ci[k] : null, lv.slots.get(k), se[k].on ? 99 : se[k].i, ease(k, se[k].on ? 1 : 0, dt, 6), lv.an2[k], t); });
+    each('button', (k, d) => E.drawButton(g, sp, d, d.sym ? { ...ci[k], color: P.SIGN_COLORS[d.sym] || P.SIGN_COLORS.question } : ci[k], ease(k, se[k].on ? 1 : 0, dt, 22), t, d.sym ? P.drawSymPlate : null));
+    each('lever', (k, d) => E.drawLever(g, sp, d, ci[k], ease(k, se[k].on ? 1 : 0, dt, 14)));
+    each('spring', (k, d) => E.drawSpring(g, sp, d, se[k].t));
+    each('mirror', (k, d) => E.drawMirror(g, sp, d, ci[k], (ease(k, se[k].a === '/' ? 0 : 1, dt, 12) - 0.5) * Math.PI * 0.5));
+    each('receiver', (k, d) => E.drawReceiver(g, sp, d, ci[k], ease(k, se[k].on ? 1 : 0, dt, 12), t));
+    each('bell', (k, d) => P.drawBell(g, sp, d, lv.bell.indexOf(k), lv.ceil.get(k), se[k].t, t));
+    each('lantern', (k, d) => P.drawLantern(g, sp, d, ease(k, se[k].lit ? 1 : 0, dt, 5), near(0, d), near(1, d), t));
+    const crates = () => each('box', (k) => { const p = pos(k), o = lv.crate[k]; if (!o) { E.drawBox(g, sp, p.x, p.y); return; } let hit = 0;
+      if (o.mirror) for (const j of lv.laser) { const q = se[j].on ? se[j].pts || [] : []; for (let i = 2; i < q.length - 2; i += 2) if (q[i] > p.x && q[i] < p.x + 30 && q[i + 1] > p.y - 1 && q[i + 1] < p.y + 31) hit = 1; } P.drawCrate(g, sp, p.x, p.y, o, ease(k, hit, dt, 14)); });
+    if (lv.dark) crates(); // under the night
+    each('laser', (k) => { if (se[k].on) E.drawBeam(g, se[k].pts, t, lo); });
+    each('laser', (k, d) => E.drawLaser(g, sp, d, ci[k], se[k].on));
+    if (lv.dark) safe('night', () => { // everything up to here is dimmed away from the lights
+      const lift = s.status === 'won' ? clamp(s.st / 60, 0, 0.75) : 0, lights = lv.lights.slice();
+      L.gems.forEach((q, k) => { if (!s.gems[k]) lights.push([q.x, q.y, 40, 40, 0.8]); });
+      for (const k of lv.heart) if (!se[k].got) lights.push([L.ents[k].px + 16, L.ents[k].py + 16, 76, 76, 0.85]);
+      for (const k of lv.lantern) { const d = L.ents[k], q = Math.max(0, lv.an[k]); lights.push([d.px + 16, d.py - 12, 58 + 120 * q, 58 + 120 * q, 0.7 + 0.25 * q]); }
+      for (const k of lv.receiver) if (se[k].on && !hiddenAtTimes(L.ents[k])) lights.push([L.ents[k].px + 16, L.ents[k].py + 16, 60, 60, 0.7]);
+      for (const k of lv.portal) { const d = L.ents[k]; if (!hiddenAtTimes(d)) for (const [x, y] of [[d.px, d.py], [d.px2, d.py2], ...(d.px3 === undefined ? [] : [[d.px3, d.py3]])]) lights.push([x + 16, y + 32, 66, 66, 0.7]); }
+      for (const k of lv.laser) if (se[k].on && !hiddenAtTimes(L.ents[k])) { const q = se[k].pts || []; for (let i = 2; i < q.length; i += 2) lights.push([(q[i - 2] + q[i]) / 2, (q[i - 1] + q[i + 1]) / 2, Math.abs(q[i] - q[i - 2]) / 2 + 26, Math.abs(q[i + 1] - q[i - 1]) / 2 + 26, 0.8]); }
+      night.draw(ctx, th, lights, lift);
+    });
     for (let k = 0; k < L.gems.length; k++) if (!s.gems[k]) safe('gem ' + k, () => E.drawGem(ctx, sp, L.gems[k], k, t));
-    each('heart', (k, d) => { if (se[k].got) return; const near = (i) => !s.p[i].dead && Math.hypot(posP[i].x + PW / 2 - d.px - 16, posP[i].y + PH / 2 - d.py - 16) < 1.6 * T; E.drawHeart(ctx, d, t, near(0), near(1)); });
-    each('box', (k) => { const p = at(se[k], old && old.e[k], alpha, tmp); E.drawBox(ctx, sp, p.x, p.y); });
+    each('heart', (k, d) => { if (!se[k].got) E.drawHeart(g, d, t, near(0, d), near(1, d)); });
+    if (!lv.dark) crates();
+    safe('twins', () => { // the thread shows for a moment whenever a push is passed on
+      for (const w of lv.twins) { let moved = 0; for (const k of w.ids) { const v = Math.abs(se[k].x - lv.px[k]); lv.px[k] = se[k].x; if (v > 0.2 && v < 12) moved++; } w.k = moved && dt > 0 ? 1 : Math.max(0, w.k - dt * 2);
+        if (w.k > 0) for (let i = 1; i < w.ids.length; i++) { if (w.ids.some((k) => hiddenAtTimes(L.ents[k]))) break; const a = se[w.ids[i - 1]], b = se[w.ids[i]]; P.drawTwinThread(ctx, a.x + 15, a.y + 15, b.x + 15, b.y + 15, lv.crate[w.ids[0]].twin, w.k, t); } }
+    });
+    for (const k of lv.priv) safe('private ' + k, () => { const d = L.ents[k], e = se[k];
+      if (other(d.see)) { if ((d.type === 'platform' || d.type === 'crumble' || d.type === 'box') && e.s !== 2) { const p = pos(k), w = d.pw; if (stands(0, e.x, e.y, w) || stands(1, e.x, e.y, w)) P.drawShimmer(ctx, p.x, p.y, w, d.ph, t); } return; }
+      if (viewer === null && !lv.cover.has(k) && !(d.type === 'heart' && e.got)) { const top = d.type === 'code' ? P.codeRect(d) : { x: e.x ?? d.px, y: e.y ?? d.py, w: d.pw || T }; P.drawPrivateMark(ctx, sp, d.see, top.x + top.w - 1, top.y - 2); } });
 
     if (s.status === 'won') { const a = clamp(s.st / 40, 0, 1); for (const d of L.doors) glow(ctx, d.x + d.w / 2, d.y + 32, 190, '#ffc98a', a * 0.4); } // behind the players
     // the local player is drawn last so it is never hidden behind the partner

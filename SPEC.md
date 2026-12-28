@@ -107,3 +107,34 @@ With `room:null` use `session.tick(bits0, bits1)` for local play on one keyboard
 ## App messages over room.send (ui agent)
 `{k:'hello', name}`, `{k:'start', level, startId, roles:{host:0|1}}`, `{k:'emote', e}`, `{k:'pause', on}`, `{k:'restart', startId}`, `{k:'menu'}`. The host is the authority for start/restart; the guest sends `{k:'req', what}`.
 Net-internal messages use `k` values that begin with `_`.
+
+# Chapter 2 additions (levels 11-20)
+All positions in tiles. Dynamic state is `s.e[k]` as before. Everything below is optional for a level.
+
+## Sim pieces
+- `{type:'lantern', x,y}` checkpoint. Lights when both players stand on the ground within 1.6 tiles of it at the same moment. state `{lit}`. Event `lantern`.
+  After a death everything goes back to how it was at the last lantern lit (gems, crates, levers too). `s.cp` is that snapshot (null before).
+- `{type:'balance', x,y,w, x2,y2, w2?, travel}` two plates (0.5 thick) on one rope. Weight = players + crates on a plate (stacks count). The heavier
+  side sinks until it is `travel` tiles below its rest height while the other rises as much; equal and not empty = stays put; both empty = back to rest.
+  state `{o}` px offset (plate 1 at y+o, plate 2 at y2-o). compileLevel appends two hidden-origin `platform` ents with `bal:<index of the balance>, side:0|1`
+  (state as platforms; they are what one stands on). Draw rope + pulleys from the balance, plates from those platforms.
+- platform `both:true`: active only while both players stand on it (instead of `ch`).
+- box `twin:'a'`: crates with the same id copy each other's PUSHES (not falls, belts or wind); a blocked twin stays while the other moves on. `flip:true` = moves the opposite way.
+- box `mirror:'/'|'\\'`: bends beams when it rests aligned with a cell. It glides to the nearest column when let go.
+- box `id:'x'` + `{type:'bell', x,y, boxes:['x',...]}`: jump into the bell (hang it 2 free rows above the floor, i.e. its cell is the 3rd row up) to put those crates back at their start. state `{t}` steps since rung (999 = long ago). Event `bell`.
+- `{type:'freeze', x,y,w, ch, invert?, mode?}` over pool tiles in row y: while active the pool is ice (safe for both, slippery, crates slide). It waits to thaw while
+  someone it would hurt stands on it. state `{on}` = frozen now. Events `freeze`, `thaw`.
+- fan `dir:'up'|'left'|'right'` (default up). Side wind pushes players 2.2/step (they can still walk against it). `boxes:true`: also carries crates: up at 2/step until the crate's
+  centre is half a tile below the region's top, where it hangs; sideways at 2/step without falling. Players standing on a crate ride along and are not blown off. Regions may overlap.
+- portal `x3,y3, ch`: while active the first end leads to (x3,y3) instead of (x2,y2); the end not in use is closed. state `{on}`. `boxes:true`: crates go through too. Nothing goes through while the exit is blocked by a crate or a player blocks a crate's exit.
+- `{type:'code', x,y, seq:['A','C','B'], ch}`: the buttons' channels must be switched on in this order; a wrong one starts over. state `{i (how many right so far), on, m}`; stays on once solved. Events `codeOk`, `codeBad`, `codeDone`. Buttons may have `sym` (below).
+
+## Presentation only (no effect in the sim)
+- `{type:'sign', x,y, sym}` symbol painted on the wall. `sym`: 'sun','moon','star','leaf','wave','flame','heart','key','eye','question'. A button with `sym` shows that symbol instead of its channel badge.
+- `see:'fire'|'water'` on any entity: drawn only on that player's screen (`me`); with `me:null` (one keyboard) drawn for both with a small flame/drop mark. For the partner it only shimmers faintly while someone stands on it.
+- `level.dark: true`: the level is dark. Each player lights a radius of ~5 tiles (warm / cool). Pools, doors, gems, lanterns and both characters always glow enough to be seen.
+  `glow:'fire'|'water'|'both'` on an entity: only appears inside that player's light ('both' = where both lights overlap). Without `glow` it shows in any light.
+
+## Chapters
+`src/levels/index.js` exports `LEVELS` (20) and `CHAPTERS = [{name, from, to, open}]` (indices into LEVELS, `to` exclusive). `open:true` = every level is playable from the start.
+A solution module may export `mistakes = { name: {fire, water} }`: scripts that first do something plausible but wrong and must still win. `node tools/mistakes.js N` runs them (deaths allowed there).

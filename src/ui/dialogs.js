@@ -30,7 +30,7 @@ export function settingsDialog(app) {
     check('Mute everything', 'mute', () => app.setMute(settings.mute)),
     h('h3', {}, 'Names'), name(0), name(1),
     h('h3', {}, 'Play'),
-    check('Unlock all levels', 'unlockAll', () => app.refresh()),
+    check('Unlock every level of chapter 1', 'unlockAll', () => app.refresh()),
     check('On one keyboard, give the fire character A D W', 'swapKeys'),
     check('Simpler graphics, for slower devices', 'low', () => app.applyQuality()),
     h('div', { class: 'row' }, document.documentElement.requestFullscreen && btn('Full screen', '', () => app.fullscreen(), 'full'), wipe),

@@ -1,19 +1,19 @@
 import * as sim from './sim.js';
 import { WORLD_W, WORLD_H, TILE } from './const.js';
-import { LEVELS } from './levels/index.js';
+import { LEVELS, CHAPTERS } from './levels/index.js';
 import { drawCharacter, drawPortrait } from './render/characters.js';
 import { createRenderer } from './render/renderer.js';
 import { createRoom, newRoomLink, parseRoomLink } from './net/room.js';
 import { createSession } from './net/session.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
-import { settings, save, progress, flags, mergeProgress, record, unlocked, cleanName, isInt, starCount, ss, ls } from './ui/store.js';
+import { settings, save, progress, flags, mergeProgress, record, chapterOf, firstOpen, chapterDone, cleanName, isInt, starCount, ss, ls } from './ui/store.js';
 import { h, text } from './ui/dom.js';
 import { titleScreen, joinScreen, lobbyScreen, mapScreen, endingScreen } from './ui/screens.js';
 import { gameScreen, EMOTES } from './ui/hud.js';
 import { helpDialog, settingsDialog, pauseDialog, winDialog } from './ui/dialogs.js';
 import { levelPieces } from './ui/help.js';
-import { createBackdrop, drawEnding } from './ui/backdrop.js';
+import { createBackdrop, drawEnding, drawGrandEnding } from './ui/backdrop.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = $('ui'), stage = $('stage'), toasts = $('toasts');
@@ -25,7 +25,7 @@ const audio = createAudio(settings);
 const cache = [];
 const newId = () => crypto.getRandomValues(new Uint32Array(1))[0] >>> 1 || 1;
 // Both pages must simulate the same game; a stale cached copy on one side is worth a warning.
-const BUILD = 1; // raise when sim.js or src/net changes, so that mixed copies are noticed
+const BUILD = 2; // raise when sim.js or src/net changes, so that mixed copies are noticed
 const VERSION = (() => { let x = 2166136261; for (const c of BUILD + JSON.stringify(LEVELS)) x = Math.imul(x ^ c.charCodeAt(0), 16777619); return x >>> 0; })();
 
 let screen = '', view = null, session = null, levelIndex = 0, startId = 0, room = null, bot = null;
@@ -41,7 +41,7 @@ const app = {
   /** each player names their own character; the partner's page shows that name */
   name(i) { const o = app.online; return o && i !== app.me && o.peerName ? o.peerName : settings.names[i]; },
   touchWho: () => (app.online ? app.me : touchWho),
-  compiled, hostOnline, enterAsGuest, startLocal, leave, newRoom, swapRoles, select, chooseLevel, restart, next, toMap, emote, setPaused, fullscreen,
+  compiled, hostOnline, enterAsGuest, startLocal, leave, newRoom, swapRoles, select, openChapter, chooseLevel, restart, next, toMap, emote, setPaused, fullscreen,
   refresh: () => view?.refresh?.(),
   switchTouch() { touchWho = 1 - touchWho; input.clear(); view.refresh(); toast(`You are now ${app.name(touchWho)}`); },
   setMute(on) { settings.mute = on; save(); audio.volumes(); },
@@ -76,6 +76,7 @@ function show(name, el) {
   if (document.activeElement === document.body) el.querySelector('.btn.both')?.focus({ focusVisible: false });
 }
 function toast(msg, ms = 2600) {
+  for (const x of [...toasts.children]) if (x.textContent === msg) x.remove();
   const el = h('div', { class: 'toast' }, msg);
   toasts.append(el);
   while (toasts.children.length > 3) toasts.firstChild.remove();
@@ -86,8 +87,15 @@ function fly(e, right) {
   const el = h('div', { class: 'fly', 'aria-hidden': 'true', style: { left: (right ? 62 : 32) + Math.random() * 6 + '%', bottom: '24%' } }, e);
   document.body.append(el); setTimeout(() => el.remove(), 2000);
 }
-const firstOpen = () => { const i = LEVELS.findIndex((l, k) => unlocked(k) && !progress[l.id]); return i < 0 ? 0 : i; };
-function showMap() { endSession(); app.sel = Math.min(app.sel, LEVELS.length - 1); app.wish = -1; show('map', mapScreen(app)); }
+/** Where the map opens: the chapter used last on this computer, else the first one that is not finished. */
+function mapStart() {
+  const last = ls.get('chapter');
+  return firstOpen(isInt(last, 0, CHAPTERS.length - 1) ? last : Math.max(0, CHAPTERS.findIndex((c, k) => !chapterDone(k))));
+}
+function setSel(i) { app.sel = i; ls.set('chapter', chapterOf(i)); }
+/** both partners look at the same map: the host's selection is the one that counts */
+const shareSel = () => { if (app.online?.isHost) room.send({ k: 'sel', level: app.sel + 1 }); };
+function showMap() { endSession(); app.sel = Math.min(app.sel, LEVELS.length - 1); app.wish = -1; show('map', mapScreen(app)); shareSel(); }
 function showTitle() { endSession(); show('title', titleScreen(app)); }
 
 // ---------- running a level ----------
@@ -97,7 +105,7 @@ function endSession() {
 }
 function begin(i, id, state) {
   endSession();
-  levelIndex = i; startId = id; app.sel = i;
+  levelIndex = i; startId = id; setSel(i);
   const L = compiled(i), o = app.online;
   session = createSession({ L, sim, me: app.me, room: o ? room : null, startId: id, ...(state ? { fromState: state } : {}) });
   renderer.setLevel(L); app.applyQuality();
@@ -108,7 +116,7 @@ function begin(i, id, state) {
   if (o) ss.set('game', { room: o.roomId, level: i + 1 });
   navigator.wakeLock?.request('screen').then((l) => { if (session) wakeLock = l; else l.release(); }, () => {});
 }
-function startLocal() { app.online = null; app.sel = firstOpen(); showMap(); }
+function startLocal() { app.online = null; app.sel = mapStart(); showMap(); }
 
 /** host authority: everyone starts the same level with the same id */
 function startLevel(n) {
@@ -123,33 +131,43 @@ function chooseLevel(i) {
   if (app.online && !app.online.isHost) { room.send({ k: 'req', what: 'level', level: i + 1 }); toast(`Asked ${app.name(1 - app.me)} to start this one`); return; }
   startLevel(i + 1);
 }
-function select(i) {
-  app.sel = i;
-  if (app.online?.isHost) room.send({ k: 'sel', level: i + 1 });
-  view.refresh();
+function select(i) { setSel(i); shareSel(); view.refresh(); }
+function openChapter(ch) {
+  if (ch === chapterOf(app.sel)) return;
+  if (app.online && !app.online.isHost) room.send({ k: 'req', what: 'chapter', ch }); // the host's answer moves both maps
+  select(firstOpen(ch));
 }
 const ask = (what) => { room.send({ k: 'req', what }); };
 function restart() { app.online && !app.online.isHost ? ask('restart') : startLevel(levelIndex + 1); }
 function next() {
   if (app.online && !app.online.isHost) { ask('next'); toast(`Asked ${app.name(1 - app.me)} to go on`); return; }
-  if (levelIndex + 1 < LEVELS.length) return startLevel(levelIndex + 2);
-  if (app.online) room.send({ k: 'end' });
-  showEnding();
+  const ch = chapterOf(levelIndex);
+  if (levelIndex + 1 < CHAPTERS[ch].to) return startLevel(levelIndex + 2);
+  if (app.online) room.send({ k: 'end', ch });
+  showEnding(ch);
 }
-function toMap() {
-  if (app.online && !app.online.isHost && session) { ask('menu'); return; }
+function toMap(ch) {
+  const guest = app.online && !app.online.isHost;
+  if (guest && session) { ask('menu'); return; }
+  if (isInt(ch, 0, CHAPTERS.length - 1)) {
+    if (ch !== chapterOf(app.sel)) setSel(firstOpen(ch));
+    if (guest) room.send({ k: 'req', what: 'chapter', ch });
+  }
   if (app.online?.isHost) { room.send({ k: 'menu' }); ss.set('game', null); }
   showMap();
 }
-function showEnding() {
-  endSession(); if (app.online) ss.set('game', null);
-  const tot = { stars: 0, maxStars: LEVELS.length * 3, gems: 0, maxGems: 0, hearts: 0, maxHearts: 0, time: 0 };
-  LEVELS.forEach((l, i) => {
-    const p = progress[l.id], L = compiled(i);
+function totals(from, to) {
+  const tot = { levels: 0, stars: 0, maxStars: (to - from) * 3, gems: 0, maxGems: 0, hearts: 0, maxHearts: 0, time: 0 };
+  for (let i = from; i < to; i++) {
+    const p = progress[LEVELS[i].id], L = compiled(i);
     tot.maxGems += L.gems.length; tot.maxHearts += L.ents.some((e) => e.type === 'heart') ? 1 : 0;
-    if (p) { tot.stars += starCount(p.s); tot.gems += p.g; tot.hearts += p.h; tot.time += p.t; }
-  });
-  show('ending', endingScreen(app, tot)); audio.play('heart');
+    if (p) { tot.levels++; tot.stars += starCount(p.s); tot.gems += p.g; tot.hearts += p.h; tot.time += p.t; }
+  }
+  return tot;
+}
+function showEnding(ch = 0) {
+  endSession(); if (app.online) ss.set('game', null);
+  show('ending', endingScreen(app, ch, totals(CHAPTERS[ch].from, CHAPTERS[ch].to), totals(0, LEVELS.length))); audio.play(ch ? 'codeDone' : 'heart');
 }
 function setPaused(on, fromPeer) {
   if (!session || wonAt || on === paused) return;
@@ -189,7 +207,7 @@ function finish() {
   const bits = 1 | (g === L.gems.length ? 2 : 0) | (total <= lv.par * 60 ? 4 : 0);
   const had = !!progress[lv.id], best = record(lv.id, { t: total, g, h: hh, s: bits }) && had;
   if (app.online) room.send({ k: 'prog', p: progress });
-  return { name: lv.name, t: total, par: lv.par, g, gems: L.gems.length, h: hh, hasHeart: hi >= 0, bits, best, deaths: s.deaths, last: levelIndex === LEVELS.length - 1 };
+  return { name: lv.name, t: total, par: lv.par, g, gems: L.gems.length, h: hh, hasHeart: hi >= 0, bits, best, deaths: s.deaths, last: levelIndex === CHAPTERS[chapterOf(levelIndex)].to - 1 };
 }
 let result = null;
 function waitingText() {
@@ -218,7 +236,13 @@ function frame(now) {
     if (n) { if (waiting) waitSince ||= now; else if (advanced) waitSince = 0; }
   }
   const s = session.state, events = session.takeEvents() || [];
-  if (events.length) { renderer.onEvents(events, s); audio.events(events); }
+  if (events.length) {
+    renderer.onEvents(events, s); audio.events(events);
+    for (const ev of events) {
+      if (ev.e === 'lantern') toast('Lantern lit', 1700);
+      else if (ev.e === 'respawn' && s.cp) toast('Back to the lantern', 1700);
+    }
+  }
   // while held up (or paused) stay on the newest state instead of replaying the last step
   const v = session.view(); // the partner's rollback corrections are eased here
   renderer.draw(v.state, { time, me: app.online ? app.me : null, prev: v.prev, alpha: stalled || paused ? 1 : acc / STEP });
@@ -244,7 +268,7 @@ function drawMenus(time) {
     drawPortrait(x, c.dataset.who, px / 2, py / 2, Math.min(px, py) * 0.86, t + (c.dataset.who === 'water' ? 1.3 : 0));
   }
   const end = screen === 'ending' && $('end-art');
-  if (end) drawEnding(end, drawCharacter, t);
+  if (end) (end.dataset.grand ? drawGrandEnding : drawEnding)(end, drawCharacter, t);
 }
 
 // ---------- layout ----------
@@ -312,7 +336,7 @@ function proceed() {
   const o = app.online;
   if (!o?.entered || session) return;
   if (!o.peerIn) { if (screen !== 'lobby') showLobby(); else view.refresh(); return; }
-  if (screen === 'lobby' || screen === 'join') { app.sel = firstOpen(); showMap(); }
+  if (screen === 'lobby' || screen === 'join') { app.sel = o.sel ?? mapStart(); showMap(); }
 }
 function leave() {
   if (session && !app.online) return showMap();
@@ -336,7 +360,7 @@ function onStatus(s) {
 function hello(re) {
   const o = app.online;
   if (!o || !room) return;
-  room.send({ k: 'hello', name: settings.names[app.me], in: o.entered, re: !!re, v: VERSION, prog: progress, roles: o.isHost ? { host: o.hostRole } : undefined, game: session ? { level: levelIndex + 1, startId } : null });
+  room.send({ k: 'hello', name: settings.names[app.me], in: o.entered, re: !!re, v: VERSION, prog: progress, sel: o.isHost && screen === 'map' ? app.sel + 1 : undefined, roles: o.isHost ? { host: o.hostRole } : undefined, game: session ? { level: levelIndex + 1, startId } : null });
 }
 function setRole(r) { const o = app.online; if (o.hostRole !== r) { o.hostRole = r; o.peerName = null; remember(); return true; } return false; }
 function swapRoles() {
@@ -351,13 +375,20 @@ const validRole = (m) => isInt(m.roles?.host, 0, 1);
 const validLevel = (v) => isInt(v, 1, LEVELS.length);
 const validId = (v) => isInt(v, 1, 2 ** 31);
 
+/** guest: go where the host is on the map, also when our own map opens only later */
+function followSel(i) {
+  app.online.sel = i;
+  if (screen !== 'map') return;
+  setSel(i); view.refresh();
+}
 function onHello(m) {
   const o = app.online, theirs = m.game && validLevel(m.game.level) && validId(m.game.startId) ? m.game : null;
   if (!o.isHost && validRole(m)) setRole(m.roles.host);
   const first = !o.peerIn;
   o.peerName = cleanName(m.name, null);
   o.peerIn = m.in === true;
-  if (mergeProgress(m.prog) && screen === 'map') app.sel = firstOpen();
+  if (!o.isHost && validLevel(m.sel)) followSel(m.sel - 1);
+  if (mergeProgress(m.prog) && screen === 'map' && o.isHost && first) select(firstOpen(chapterOf(app.sel)));
   if (m.v !== VERSION && first) toast('One of you has an older copy of the game. Reload both pages.', 6000);
   if (!m.re) hello(true);
   if (!o.entered || !o.peerIn) { app.refresh(); return; }
@@ -389,9 +420,9 @@ function onMessage(m) {
     case 'roles': if (fromHost && validRole(m) && !session) { if (setRole(m.roles.host)) toast(`You are now ${app.name(app.me)}`); hello(true); app.refresh(); } break;
     case 'emote': if (isInt(m.e, 0, EMOTES.length - 1)) showEmote(1 - app.me, m.e); break;
     case 'pause': if (typeof m.on === 'boolean') setPaused(m.on, true); break;
-    case 'sel': if (fromHost && validLevel(m.level) && screen === 'map') { app.sel = m.level - 1; view.refresh(); } break;
+    case 'sel': if (fromHost && validLevel(m.level)) followSel(m.level - 1); break;
     case 'menu': if (fromHost && o.entered) { ss.set('game', null); showMap(); } break;
-    case 'end': if (fromHost && o.entered) showEnding(); break;
+    case 'end': if (fromHost && o.entered) showEnding(isInt(m.ch, 0, CHAPTERS.length - 1) ? m.ch : chapterOf(levelIndex)); break;
     case 'prog': if (mergeProgress(m.p) && screen === 'map') app.refresh(); break;
     case 'away': partnerAway = m.on === true; break;
     case 'req': if (o.isHost) onRequest(m); break;
@@ -399,7 +430,10 @@ function onMessage(m) {
 }
 function onRequest(m) {
   const who = app.name(1 - app.me);
-  if (m.what === 'level' && validLevel(m.level) && screen === 'map') { app.wish = app.sel = m.level - 1; view.refresh(); toast(`${who} wants to play level ${m.level}`, 4000); }
+  const okCh = m.what === 'chapter' && isInt(m.ch, 0, CHAPTERS.length - 1), okLevel = m.what === 'level' && validLevel(m.level);
+  if ((okCh || okLevel) && screen === 'ending') { toast(`${who} went back to the map`); toMap(); } // the guest went ahead to the map
+  if (okCh && screen === 'map') { if (m.ch !== chapterOf(app.sel)) { toast(`${who} opened ${CHAPTERS[m.ch].name}`); openChapter(m.ch); } else shareSel(); }
+  else if (okLevel && screen === 'map') { app.wish = m.level - 1; select(app.wish); toast(`${who} wants to play level ${m.level}`, 4000); }
   else if (m.what === 'restart' && session) { toast(`${who} restarted the level`); startLevel(levelIndex + 1); }
   else if (m.what === 'next' && session?.confirmedStatus === 'won') next();
   else if (m.what === 'menu' && session) { toast(`${who} went back to the map`); toMap(); }

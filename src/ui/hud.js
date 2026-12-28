@@ -1,5 +1,7 @@
 import { h, icon, text, toggle, fmtTime } from './dom.js';
 import { chip, iconBtn, btn } from './screens.js';
+import { flags, save } from './store.js';
+import { isPrivate, seePic } from './help.js';
 
 export const EMOTES = ['❤️', '😂', '😘', '😮', '👋'];
 const EMOTE_NAMES = ['Heart', 'Laugh', 'Kiss', 'Wow', 'Wave'];
@@ -32,8 +34,21 @@ export function gameScreen(app) {
   const padL = h('div', { class: 'pad l' }, h('div', {}, icon('left')), h('div', {}, icon('right')));
   const padR = h('div', { class: 'pad rr' }, h('div', {}, icon('up')));
   const intro = h('div', { class: 'intro', role: 'status' }, h('h2', {}, `${app.levelIndex + 1}. ${lv.name}`), h('p', {}, lv.hint));
-  setTimeout(() => intro.classList.add('out'), 4800);
-  setTimeout(() => intro.remove(), 5500);
+  // shown once per level and way of playing: online and one keyboard say different things
+  const key = (app.online ? 'o' : 'l') + lv.id, card = isPrivate(L) && !flags.told[key];
+  const bye = () => {
+    if (!intro.isConnected) return;
+    if (card) { flags.told[key] = 1; save(); }
+    intro.classList.add('out'); setTimeout(() => intro.remove(), 700);
+  };
+  if (card) {
+    intro.classList.add('told');
+    intro.append(h('div', { class: 'tell', id: 'tell-card' }, seePic(),
+      h('div', {}, h('b', {}, app.online ? 'Your screens show different things. Talk to each other!' : 'You can both see everything here.'),
+        h('p', {}, app.online ? `Some things here are only on your screen, and others only ${app.name(1 - app.me)} can see.` : `Online, ${app.name(0)} and ${app.name(1)} each see only a part. A small flame or drop marks whose part it is.`))),
+    btn('Got it', '', (e) => { e.currentTarget.blur(); bye(); }, 'check', { id: 'tell-ok' }));
+  }
+  setTimeout(bye, card ? 14000 : 4800);
   const waitT = h('h2'), waitP = h('p');
   const wait = h('div', { class: 'slab wait', id: 'waiting', role: 'status', hidden: true }, h('div', { class: 'orbit' }), waitT, waitP, btn('Leave', 'quiet', () => app.leave()));
   const rotate = h('div', { class: 'slab rotate' }, h('span', {}, 'Turn your phone sideways for a bigger view.'), document.documentElement.requestFullscreen && btn('Full screen', '', () => app.fullscreen(), 'full'));

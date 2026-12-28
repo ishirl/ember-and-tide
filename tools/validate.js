@@ -16,9 +16,14 @@ export function validate(level) {
   const src = new Set(), use = new Set();
   L.ents.forEach((d, k) => {
     const n = `${d.type}#${k}(${d.x},${d.y})`;
-    if (['button', 'lever', 'receiver'].includes(d.type)) d.chs.forEach((c) => src.add(c)); else (d.chs || []).forEach((c) => use.add(c));
-    if (['button', 'lever', 'spring'].includes(d.type)) need(solid(d.x, d.y + 1), `${n} has no floor`);
-    if (!['platform', 'crumble'].includes(d.type)) need(!solid(d.x, d.y), `${n} is inside a wall`);
+    if (['button', 'lever', 'receiver', 'code'].includes(d.type)) d.chs.forEach((c) => src.add(c)); else (d.chs || []).forEach((c) => use.add(c));
+    if (['button', 'lever', 'spring', 'lantern'].includes(d.type)) need(solid(d.x, d.y + 1), `${n} has no floor`);
+    if (!['platform', 'crumble', 'balance', 'freeze'].includes(d.type)) need(!solid(d.x, d.y), `${n} is inside a wall`);
+    if (d.type === 'code') d.seq.forEach((c) => use.add(c));
+    if (d.type === 'freeze') for (let c = d.x; c < d.x + d.w; c++) need('LWG'.includes(at(c, d.y)), `${n}: no pool at ${c}`);
+    if (d.type === 'bell') d.boxes.forEach((id) => need(L.ents.some((b) => b.type === 'box' && b.id === id), `${n}: no crate '${id}'`));
+    if (d.twin) need(L.ents.filter((b) => b.twin === d.twin).length > 1, `${n}: twin '${d.twin}' is alone`);
+    if (d.type === 'portal' && d.x3 !== undefined) need(!solid(d.x3, d.y3) && !solid(d.x3, d.y3 - 1), `${n} blocked third end`);
     if (d.type === 'portal') need(!solid(d.x2, d.y2) && !solid(d.x2, d.y2 - 1) && !solid(d.x, d.y - 1), `${n} blocked portal`);
   });
   for (const c of use) need(src.has(c), `channel ${c} has no source`); for (const c of src) need(use.has(c), `channel ${c} is never used`);
