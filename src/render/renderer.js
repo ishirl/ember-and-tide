@@ -237,7 +237,7 @@ export function createRenderer(canvas) {
     ctx.drawImage(layers.front, 0, 0, W, H);
     each('freeze', (k) => { ease(k, se[k].on ? 1 : 0, dt, 7); });
     for (const p of lv.pools) safe('pool ' + p.c + ',' + p.r, () => { const k = p.fz ? p.fz.reduce((a, j) => Math.max(a, lv.an[j]), 0) : 0; E.drawPool(ctx, p, t, lo, k); if (k > 0) P.drawFrost(ctx, p, k, t); });
-    each('freeze', (k, d) => P.drawFreezeBadge(g, sp, d.chs && d.chs.length ? ci[k] : null, d.px + (d.w * T) / 2, d.py + T + 12, lv.an[k]));
+    each('freeze', (k, d) => P.drawFreezeBadge(g, sp, d.chs && d.chs.length ? ci[k] : null, d.px + (d.w * T) / 2, Math.min(d.py + T + 12, H - 13), lv.an[k])); // in the bottom row: on the pool itself
     each('fan', (k, d) => { if (d.dir || d.boxes) P.drawFanBadges(g, sp, d, ci[k]); else if (ci[k]) E.plaque(g, sp, ci[k], d.px + 16, d.py + d.ph + 16, 8); }); // left end, clear of a pool emblem below
     each('portal', (k, d) => { const v = lv.gate[k], three = d.px3 !== undefined; E.drawPortalBadge(g, sp, d.px + 16, d.py + 32, v.col, v.name); // over the stone, so low ceilings never cut it off
       if (!three) E.drawPortalBadge(g, sp, d.px2 + 16, d.py2 + 32, v.col, v.name);
