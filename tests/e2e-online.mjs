@@ -37,12 +37,12 @@ const arm = (p, me, n) => p.evaluate(async ({ me, n }) => {
 }, { me, n });
 for (const n of levels) {
   await arm(host, 0, n); await arm(guest, 1, n); await host.evaluate((n) => __game.startLevel(n), n);
-  const read = (p) => p.evaluate(() => ({ lvl: __game.level?.id, c: __game.session?.confirmedStatus, total: __game.session?.state.total, deaths: __game.session?.state.deaths, gems: __game.session?.state.gems.filter(Boolean).length, all: __game.session?.state.gems.length, heart: __game.L?.ents.some((d, k) => d.type === 'heart' && __game.session.state.e[k].got), stats: __game.session?.stats, via: __game.room?.status?.via, err: window.__botError, death: window.__death }));
+  const read = (p) => p.evaluate(() => ({ lvl: __game.level?.id, c: __game.session?.confirmedStatus, total: __game.session?.state.total, deaths: __game.session?.state.deaths, gems: __game.session?.state.gems.filter(Boolean).length, all: __game.session?.state.gems.length, heart: __game.L?.ents.some((d, k) => d.type === 'heart' && __game.session.state.e[k].got), stats: __game.session?.stats, via: __game.room?.status?.via, pos: __game.session?.state.p.map((q) => [+(q.x / 32).toFixed(2), +((q.y + 44) / 32 - 1).toFixed(2)]), err: window.__botError, death: window.__death }));
   const until = Date.now() + 240000; let a, b, shot = false;
   for (;;) { await host.waitForTimeout(250); [a, b] = await Promise.all([read(host), read(guest)]); if (SHOTS && !shot && a.total > 420) { shot = true; await guest.screenshot({ path: `${SHOTS}/level${n}.png` }); }
     if ((a.lvl === n && a.c === 'won' && b.lvl === n && b.c === 'won') || a.err || b.err || a.deaths || b.deaths || Date.now() > until) break; }
   const ok = a.c === 'won' && b.c === 'won' && a.total && a.gems === a.all && b.gems === b.all && a.heart && b.heart && !a.stats.desyncs && !b.stats.desyncs; if (!ok) bad++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} level ${n}: host ${a.c}, guest ${b.c}, gems ${a.gems}/${a.all}, heart ${a.heart}, deaths ${a.deaths}/${b.deaths}, rtt ${Math.round(a.stats?.rtt)}ms via ${a.via}, desyncs ${a.stats?.desyncs}/${b.stats?.desyncs} ${a.err || ''} ${b.err || ''}`);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} level ${n}: host ${a.c}, guest ${b.c}, gems ${a.gems}/${a.all}, heart ${a.heart}, deaths ${a.deaths}/${b.deaths}, rtt ${Math.round(a.stats?.rtt)}ms via ${a.via}, desyncs ${a.stats?.desyncs}/${b.stats?.desyncs} ${a.err || ''} ${b.err || ''}${ok ? '' : ' at ' + JSON.stringify(a.pos)}`);
   for (const r of [a, b]) if (r.death?.trail) console.log('  death', JSON.stringify(r.death));
 }
 for (const e of new Set(errs)) console.log('page error ' + e);

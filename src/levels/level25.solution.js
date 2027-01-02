@@ -54,7 +54,8 @@ function* water2a(c) {
 function* water2b(c) {
   yield* c.until(() => boxX(c, 'k') < 18); yield* c.go(9.9);
   yield* c.until(() => boxX(c, 'k') < 11.3 && c.ox() > 12.3);
-  yield* push(c, 'k', 8, 0); yield* c.go(9.3); yield* c.jump(8); yield* c.jump(6.5);
+  yield* push(c, 'k', 8, 0);
+  for (let n = 0; c.row > 11 && n < 4; n++) { if (c.x > boxX(c, 'k')) yield* c.go(boxX(c, 'k') + 1.4); yield* c.jump(boxX(c, 'k')); yield* c.go(boxX(c, 'k')); yield* c.jump(6.5); } // again if the hop missed
   yield* ride(c, 4, 7.2, 7.2); yield* c.until(() => lit(c, 7, 7));
 }
 const water2 = function* (c) { yield* water2a(c); yield* water2b(c); };
