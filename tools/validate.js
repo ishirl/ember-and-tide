@@ -18,7 +18,8 @@ export function validate(level) {
     const n = `${d.type}#${k}(${d.x},${d.y})`;
     if (['button', 'lever', 'receiver', 'code'].includes(d.type)) d.chs.forEach((c) => src.add(c)); else (d.chs || []).forEach((c) => use.add(c));
     if (['button', 'lever', 'spring', 'lantern'].includes(d.type)) need(solid(d.x, d.y + 1), `${n} has no floor`);
-    if (!['platform', 'crumble', 'balance', 'freeze'].includes(d.type)) need(!solid(d.x, d.y), `${n} is inside a wall`);
+    if (d.type === 'note') { need(d.text && d.w > 0, `${n}: needs text and w`); for (let c = Math.floor(d.x); c < d.x + d.w; c++) for (let r = Math.floor(d.y); r < d.y + 0.9; r++) need(!solid(c, r), `${n} runs into the wall at ${c},${r}`); }
+    if (!['platform', 'crumble', 'balance', 'freeze', 'note'].includes(d.type)) need(!solid(d.x, d.y), `${n} is inside a wall`);
     if (d.type === 'code') d.seq.forEach((c) => use.add(c));
     if (d.type === 'freeze') for (let c = d.x; c < d.x + d.w; c++) need('LWG'.includes(at(c, d.y)), `${n}: no pool at ${c}`);
     if (d.type === 'bell') d.boxes.forEach((id) => need(L.ents.some((b) => b.type === 'box' && b.id === id), `${n}: no crate '${id}'`));

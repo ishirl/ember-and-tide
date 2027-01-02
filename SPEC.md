@@ -138,3 +138,9 @@ All positions in tiles. Dynamic state is `s.e[k]` as before. Everything below is
 ## Chapters
 `src/levels/index.js` exports `LEVELS` (20) and `CHAPTERS = [{name, from, to, open}]` (indices into LEVELS, `to` exclusive). `open:true` = every level is playable from the start.
 A solution module may export `mistakes = { name: {fire, water} }`: scripts that first do something plausible but wrong and must still win. `node tools/mistakes.js N` runs them (deaths allowed there).
+
+# Chapter 3 additions (levels 21-30)
+Presentation only, no effect in the sim:
+- `{type:'note', x,y,w, text}` text painted on the back wall: top-left corner at tile x,y (fractions ok), wrapped to w tiles. About 4 characters per tile and line; height = 0.55 tile per line + 0.35. `see` and `glow` work as for signs.
+  Keep it on free wall: everything else is drawn over it.
+- level `links: true`: dashed lines in the channel's colour between a button/lever/receiver/code and everything it works. They show while a player is within 2 tiles of either end and for a moment after switching. Entities with `see` or `glow` get none.

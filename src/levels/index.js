@@ -18,6 +18,17 @@ import l17 from './level17.js';
 import l18 from './level18.js';
 import l19 from './level19.js';
 import l20 from './level20.js';
-export const LEVELS = [l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20];
+import l21 from './level21.js';
+import l22 from './level22.js';
+import l23 from './level23.js';
+import l24 from './level24.js';
+import l25 from './level25.js';
+import l26 from './level26.js';
+import l27 from './level27.js';
+import l28 from './level28.js';
+import l29 from './level29.js';
+import l30 from './level30.js';
+export const LEVELS = [l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20,
+  l21, l22, l23, l24, l25, l26, l27, l28, l29, l30];
 // from/to are indices into LEVELS (to is exclusive); an open chapter can be played in any order from the start
-export const CHAPTERS = [{ name: 'Chapter 1', from: 0, to: 10, open: false }, { name: 'Chapter 2', from: 10, to: 20, open: true }];
+export const CHAPTERS = [{ name: 'Chapter 1', from: 0, to: 10, open: false }, { name: 'Chapter 2', from: 10, to: 20, open: true }, { name: 'Chapter 3', from: 20, to: 30, open: true }];

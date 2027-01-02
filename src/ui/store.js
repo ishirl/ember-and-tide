@@ -58,7 +58,8 @@ export const starCount = (bits) => (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2)
 /** which chapter a level index belongs to */
 export const chapterOf = (i) => Math.max(0, CHAPTERS.findIndex((c) => i >= c.from && i < c.to));
 const done = (i) => !!progress[LEVELS[i]?.id];
-export const unlocked = (i) => { const c = CHAPTERS[chapterOf(i)]; return settings.unlockAll || !!c.open || i === c.from || done(i) || done(i - 1); };
+// `soon: true` marks a level that is still being built
+export const unlocked = (i) => { const c = CHAPTERS[chapterOf(i)]; return !LEVELS[i].soon && (settings.unlockAll || !!c.open || i === c.from || done(i) || done(i - 1)); };
 /** the first open level of a chapter that is not finished yet, or its first level */
 export function firstOpen(ch) {
   const c = CHAPTERS[ch];

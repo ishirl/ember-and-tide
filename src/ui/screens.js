@@ -173,17 +173,17 @@ export function mapScreen(app) {
     LV.forEach((lv, i) => {
       const p = progress[lv.id], open = unlocked(i), n = nodes[i];
       if (!n) return;
-      n.classList.toggle('locked', !open); n.classList.toggle('fresh', open && !p); n.classList.toggle('sel', i === app.sel);
-      n.setAttribute('aria-label', `Level ${i + 1}, ${lv.name}${open ? '' : ', locked'}${p ? `, ${starCount(p.s)} of 3 stars` : ''}`);
+      n.classList.toggle('locked', !open); n.classList.toggle('soon', !!lv.soon); n.classList.toggle('fresh', open && !p); n.classList.toggle('sel', i === app.sel);
+      n.setAttribute('aria-label', `Level ${i + 1}, ${lv.name}${open ? '' : lv.soon ? ', still being built' : ', locked'}${p ? `, ${starCount(p.s)} of 3 stars` : ''}`);
       n.setAttribute('aria-pressed', i === app.sel);
-      fill(n, open ? i + 1 : icon('lock'), p && h('span', { class: 'pips' }, [1, 2, 4].map((b) => icon('star', p.s & b ? 'on' : '')), icon('heart', p.h ? 'hh' : '')), o && app.wish === i && h('span', { class: 'hint-dot' }, `${app.name(1 - app.me)}?`));
+      fill(n, open || lv.soon ? i + 1 : icon('lock'), p && h('span', { class: 'pips' }, [1, 2, 4].map((b) => icon('star', p.s & b ? 'on' : '')), icon('heart', p.h ? 'hh' : '')), o && app.wish === i && h('span', { class: 'hint-dot' }, `${app.name(1 - app.me)}?`));
     });
     const i = app.sel, lv = LV[i], p = progress[lv.id], open = unlocked(i), L = app.compiled(i);
     const go = host ? btn('Play', 'both', () => play(i), 'play', { id: 'play-level', disabled: !open }) : btn('Ask to play this', 'both', () => play(i), null, { id: 'play-level', disabled: !open });
     const held = document.activeElement?.id === 'play-level';
     fill(detail,
-      h('div', {}, h('h3', {}, `${i + 1}. ${lv.name}`), h('p', {}, open ? lv.hint : 'Finish the chamber before this one to open it.'),
-        h('div', { class: 'stats' },
+      h('div', {}, h('h3', {}, `${i + 1}. ${lv.name}`), h('p', {}, open ? lv.hint : lv.soon ? 'Still being built. Reload the page later to see if it is ready.' : 'Finish the chamber before this one to open it.'),
+        !lv.soon && h('div', { class: 'stats' },
           h('span', {}, 'Best ', p ? fmtTime(p.t) : '–'), h('span', { class: 'fine' }, 'Par ', fmtTime(lv.par * 60)),
           h('span', {}, icon('gem', 'd'), `${p ? p.g : 0}/${L.gems.length}`), h('span', {}, icon('heart', p?.h ? 'hh' : ''), p?.h ? 'Found' : 'Not yet'))),
       go);
@@ -201,8 +201,9 @@ export function endingScreen(app, ch, tot, all) {
   const on = CHAPTERS[ch + 1];
   return h('main', { class: 'screen ending' + (grand ? ' grand' : '') },
     h('canvas', { id: 'end-art', 'data-grand': grand ? 1 : null, width: grand ? 1600 : 1120, height: grand ? 640 : 500, 'aria-hidden': 'true' }),
-    both(grand ? ', together at the top' : ' made it out together'),
-    h('p', {}, !grand ? 'Ten chambers, and not one of them opens for a person alone. Every door needed the two of you, at the same moment, wherever you were sitting. The temple is quiet now, and the sky is the same one over both of you.'
+    both(['', ', together at the top', ', hand in hand'][ch] || ' made it out together'),
+    h('p', {}, ch === 2 ? 'Ten more chambers, and in every one there was something only the other could do. One pushed the boat, one froze the river, one read the code out loud. You are both here, so somebody must have been listening.'
+      : !grand ? 'Ten chambers, and not one of them opens for a person alone. Every door needed the two of you, at the same moment, wherever you were sitting. The temple is quiet now, and the sky is the same one over both of you.'
       : 'You began at opposite ends of the temple and talked each other all the way up. The last lift would not move for one of you, and it never will. Now every lantern you lit is in the sky, and you can both see it from where you are.'),
     grand && all.levels === app.LEVELS.length && h('p', { class: 'crown' }, icon('heart', 'hh'), `All ${all.levels} chambers cleared, ${all.stars} of ${all.maxStars} stars`),
     stats(tot),

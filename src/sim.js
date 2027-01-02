@@ -34,7 +34,7 @@ export function compileLevel(level) {
       case 'portal': o.py = (e.y - 1) * T; o.ph = 64; o.px2 = e.x2 * T; o.py2 = (e.y2 - 1) * T; if (e.x3 !== undefined) { o.px3 = e.x3 * T; o.py3 = (e.y3 - 1) * T; } break;
       case 'freeze': o.pw = e.w * T; break;
       case 'balance': o.pw = e.w * T; o.ph = 16; break;
-      case 'button': case 'lever': case 'laser': case 'mirror': case 'receiver': case 'spring': case 'heart': case 'lantern': case 'bell': case 'code': case 'sign': break;
+      case 'button': case 'lever': case 'laser': case 'mirror': case 'receiver': case 'spring': case 'heart': case 'lantern': case 'bell': case 'code': case 'sign': case 'note': break;
       default: throw new Error(`level ${level.id}: unknown entity ${e.type}`);
     }
     if (e.ch !== undefined) o.chs = Array.isArray(e.ch) ? e.ch : [e.ch];

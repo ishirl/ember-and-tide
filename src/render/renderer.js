@@ -7,6 +7,7 @@ import { bakeLayers, gridOf, runsOf, isPool, placeLamps } from './bake.js';
 import { createParticles } from './particles.js';
 import * as E from './entities.js';
 import * as P from './pieces2.js';
+import * as N3 from './pieces3.js';
 import { createDark } from './dark.js';
 
 const NEUTRAL = '#dfe4ee', EMOTE_S = 2.5, YOU_S = 3;
@@ -112,7 +113,7 @@ export function createRenderer(canvas) {
       gate: portalInfo(L.ents, ci),
       an: new Float32Array(L.ents.length).fill(-1), an2: new Float32Array(L.ents.length), px: new Float32Array(L.ents.length).fill(NaN), spin: new Float32Array(L.ents.length),
     };
-    for (const n of ['platform', 'crumble', 'fan', 'portal', 'button', 'lever', 'spring', 'laser', 'mirror', 'receiver', 'heart', 'box', 'lantern', 'balance', 'bell', 'freeze', 'code', 'sign']) lv[n] = L.ents.flatMap((d, k) => (d.type === n ? [k] : []));
+    for (const n of ['platform', 'crumble', 'fan', 'portal', 'button', 'lever', 'spring', 'laser', 'mirror', 'receiver', 'heart', 'box', 'lantern', 'balance', 'bell', 'freeze', 'code', 'sign', 'note']) lv[n] = L.ents.flatMap((d, k) => (d.type === n ? [k] : []));
     // looks shared by several entities: twins, bells and the crates they reset, balances, code slots
     const twins = [...new Set(L.ents.filter((d) => d.type === 'box' && d.twin !== undefined).map((d) => d.twin))]; lv.twins = twins.map((id) => ({ ids: lv.box.filter((k) => L.ents[k].twin === id), k: 0 }));
     lv.crate = L.ents.map((d) => { if (d.type !== 'box') return null; const b = d.id === undefined ? -1 : lv.bell.findIndex((k) => (L.ents[k].boxes || []).includes(d.id)), o = {}; if (d.twin !== undefined) { o.twin = twins.indexOf(d.twin); o.flip = !!d.flip; } if (d.mirror) o.mirror = d.mirror; if (b >= 0) o.bell = b; return Object.keys(o).length ? o : null; });
@@ -122,6 +123,8 @@ export function createRenderer(canvas) {
     lv.lights = []; for (const p of lv.pools) lv.lights.push([p.x + p.w / 2, p.y + 6, p.w / 2 + 62, 62, 0.8]); for (const d of L.doors) if (d) lv.lights.push([d.x + d.w / 2, d.y + 30, 86, 86, 0.85]);
     // a "?" that shares its place with a real symbol only means something to the one who cannot see it: a shared screen skips it
     lv.cover = new Set(lv.sign.filter((k) => { const d = L.ents[k]; return d.sym === 'question' && d.see && L.ents.some((o) => o.type === 'sign' && o !== d && o.sym !== 'question' && o.x === d.x && o.y === d.y); }));
+    lv.notes = new Map(lv.note.map((k) => [k, N3.noteBox(L.ents[k])]));
+    lv.links = L.level.links ? N3.findLinks(L, (d) => d.see || d.glow) : [];
     lv.priv = L.ents.flatMap((d, k) => (d.see ? [k] : []));
     fx.clear(); emotes[0] = emotes[1] = null; t0 = null; shake = 0; fadeIn = 0; lastStatus = 'play';
     resize(); bake(); dirtyAt = 0;
@@ -219,6 +222,7 @@ export function createRenderer(canvas) {
     safe('lamps', () => { for (const l of lv.lamps) E.drawLampLight(ctx, l, th, t); });
     for (let i = 0; i < 2; i++) safe('door ' + i, () => E.drawDoor(ctx, sp, L.doors[i], i, s.status === 'won' ? 1 : s.p[i].door, t));
     each('sign', (k, d) => { if (viewer !== null || !lv.cover.has(k)) P.drawSign(g, sp, d); });
+    each('note', (k, d) => N3.drawNote(g, sp, d, lv.notes.get(k)));
     each('fan', (k, d) => { const on = ease(k, se[k].on ? 1 : 0, dt, 6); lv.spin[k] += dt * 22 * on; if (d.dir === 'left' || d.dir === 'right') P.drawSideFan(g, sp, d, ci[k], on, lv.spin[k], t, lo); else { E.drawFan(g, sp, d, ci[k], on, lv.spin[k], t, lo); if (d.boxes) P.drawLiftMarks(g, d, on, t); } });
     each('portal', (k, d) => { const v = lv.gate[k]; if (d.px3 === undefined) { E.drawPortal(g, d.px + 16, d.py + 32, v.col, t, lo); E.drawPortal(g, d.px2 + 16, d.py2 + 32, v.col, t, lo); return; }
       const q = ease(k, se[k].on ? 1 : 0, dt, 9); E.drawPortal(g, d.px + 16, d.py + 32, v.col, t, lo);
@@ -249,6 +253,12 @@ export function createRenderer(canvas) {
     each('receiver', (k, d) => E.drawReceiver(g, sp, d, ci[k], ease(k, se[k].on ? 1 : 0, dt, 12), t));
     each('bell', (k, d) => P.drawBell(g, sp, d, lv.bell.indexOf(k), lv.ceil.get(k), se[k].t, t));
     each('lantern', (k, d) => P.drawLantern(g, sp, d, ease(k, se[k].lit ? 1 : 0, dt, 5), near(0, d), near(1, d), t));
+    safe('links', () => { for (const l of lv.links) { // shown while somebody is near either end, and for a moment after switching
+      const a = L.ents[l.a], b = L.ents[l.b], p = N3.linkEnd(a, se[l.a]), q = N3.linkEnd(b, se[l.b]), on = !!se[l.a].on;
+      if (l.on !== null && l.on !== on) l.hot = 1.6; l.on = on; l.hot = Math.max(0, l.hot - dt);
+      const close = (i, [x, y], w) => !s.p[i].dead && Math.abs(posP[i].x + PW / 2 - x) < 2 * T + w && Math.abs(posP[i].y + PH / 2 - y) < 1.6 * T, want = l.hot > 0 || [0, 1].some((i) => close(i, p, 0) || close(i, q, b.type === 'freeze' || b.type === 'platform' ? (b.pw || b.w * T) / 2 : 0));
+      l.k += ((want ? 1 : 0) - l.k) * Math.min(1, dt * 8); const c = ci[l.a], n = b.chs.find((v) => a.chs.includes(v)), m = a.chs.indexOf(n); if (l.k > 0.02) N3.drawLink(ctx, p, q, c.colors[m] || c.color, l.k, on, t);
+    } });
     const crates = () => each('box', (k) => { const p = pos(k), o = lv.crate[k]; if (!o) { E.drawBox(g, sp, p.x, p.y); return; } let hit = 0;
       if (o.mirror) for (const j of lv.laser) { const q = se[j].on ? se[j].pts || [] : []; for (let i = 2; i < q.length - 2; i += 2) if (q[i] > p.x && q[i] < p.x + 30 && q[i + 1] > p.y - 1 && q[i + 1] < p.y + 31) hit = 1; } P.drawCrate(g, sp, p.x, p.y, o, ease(k, hit, dt, 14)); });
     if (lv.dark) crates(); // under the night

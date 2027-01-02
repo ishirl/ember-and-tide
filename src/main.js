@@ -25,7 +25,7 @@ const audio = createAudio(settings);
 const cache = [];
 const newId = () => crypto.getRandomValues(new Uint32Array(1))[0] >>> 1 || 1;
 // Both pages must simulate the same game; a stale cached copy on one side is worth a warning.
-const BUILD = 2; // raise when sim.js or src/net changes, so that mixed copies are noticed
+const BUILD = 3; // raise when sim.js or src/net changes, so that mixed copies are noticed
 const VERSION = (() => { let x = 2166136261; for (const c of BUILD + JSON.stringify(LEVELS)) x = Math.imul(x ^ c.charCodeAt(0), 16777619); return x >>> 0; })();
 
 let screen = '', view = null, session = null, levelIndex = 0, startId = 0, room = null, bot = null;
@@ -142,7 +142,8 @@ function restart() { app.online && !app.online.isHost ? ask('restart') : startLe
 function next() {
   if (app.online && !app.online.isHost) { ask('next'); toast(`Asked ${app.name(1 - app.me)} to go on`); return; }
   const ch = chapterOf(levelIndex);
-  if (levelIndex + 1 < CHAPTERS[ch].to) return startLevel(levelIndex + 2);
+  for (let i = levelIndex + 1; i < CHAPTERS[ch].to; i++) if (!LEVELS[i].soon) return startLevel(i + 1);
+  if (LEVELS.slice(CHAPTERS[ch].from, CHAPTERS[ch].to).some((l) => l.soon)) return toMap(ch); // no ending before the chapter is complete
   if (app.online) room.send({ k: 'end', ch });
   showEnding(ch);
 }
@@ -372,7 +373,7 @@ function swapRoles() {
   toast(`You are now ${app.name(app.me)}`); view.refresh();
 }
 const validRole = (m) => isInt(m.roles?.host, 0, 1);
-const validLevel = (v) => isInt(v, 1, LEVELS.length);
+const validLevel = (v) => isInt(v, 1, LEVELS.length) && !LEVELS[v - 1].soon;
 const validId = (v) => isInt(v, 1, 2 ** 31);
 
 /** guest: go where the host is on the map, also when our own map opens only later */

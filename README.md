@@ -6,7 +6,7 @@ A co-op puzzle platformer for two people in two places. Ishir walks through lava
 
 1. Choose **Play together online** and send the link to your partner.
 2. They open it in a browser and tap to enter. No install, no account.
-3. Pick a level. Chapter 1 opens level by level; all of chapter 2 (harder, levels 11 to 20) is open from the start.
+3. Pick a level. Chapter 1 opens level by level; all of chapter 2 (harder, levels 11 to 20) and chapter 3 (just as hard, with notes on the walls, levels 21 to 30) is open from the start.
 
 Move with the arrow keys or A/D, jump with up, W or space. Keys 1-5 send a reaction.
 
