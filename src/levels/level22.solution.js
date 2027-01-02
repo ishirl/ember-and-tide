@@ -36,7 +36,7 @@ function* w1(c) {
 function* f2give(c) { yield* c.go(15.7); yield* c.until(() => lit(c, 12)); yield* c.go(14); yield* c.until(landed(c, 'two', 25.5)); }
 function* f2hold(c) { // over the pool and onto the plate of her gate
   yield* c.run(13.6); yield* c.jump(10.8); yield* c.go(7.1); yield* c.jump(7); yield* c.go(6);
-  yield* c.until(() => c.orow() < 7, 3600);
+  yield* c.until(stays(() => c.orow() < 7, 40), 3600); // really gone, not just a guess on a slow line
 }
 function* f2up(c) {
   const b = crate(c, 'two');
